@@ -733,7 +733,7 @@
     {
      "collection": "sks",
      "contains": [
-      "Kapalı Spor Salonu - Büyük Salon Haftalık Çalışma Programı"
+      "Büyük Salon Haftalık Çalışma Programı"
      ]
     }
    ],
@@ -964,6 +964,35 @@
     }
    ],
    "rewritten": "Erasmus İngilizce sınavı ne zaman yapılır?"
+  },
+  {
+   "id": "gd-erasmus-nasil",
+   "query": "erasmus başvurusu nasıl yapılıyor",
+   "category": "guides",
+   "relevant": [
+    {
+     "collection": "guides",
+     "contains": [
+      "Başvuru Tarihleri ve Online"
+     ]
+    }
+   ],
+   "note": "2026-11-28 conversation test: the dates/Turna chunk missed the guides top 4",
+   "rewritten": "Erasmus başvurusu nasıl yapılıyor?"
+  },
+  {
+   "id": "gd-erasmus-nasil-yapilir",
+   "query": "Erasmus başvurusu nasıl yapılır?",
+   "category": "guides",
+   "relevant": [
+    {
+     "collection": "guides",
+     "contains": [
+      "Başvuru Tarihleri ve Online"
+     ]
+    }
+   ],
+   "rewritten": "Erasmus başvurusu nasıl yapılır?"
   },
   {
    "id": "gd-uio-adres",
