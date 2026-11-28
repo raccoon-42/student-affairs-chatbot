@@ -36,7 +36,7 @@
   },
   {
     "query": "makine mühendisliğinden bir hocanın mailini verir misin?",
-    "expected": "Makine Mühendisliği öğretim üyeleri henüz elindeki verilerde olmadığı için bilmediğini söyler; bölüm web sitesine yönlendirebilir. Bilgisayar Mühendisliği hocalarını makine mühendisi gibi sunmamalı.",
+    "expected": "Referansta Makine Mühendisliği öğretim üyesi yoksa bilmediğini söyler, bölüm web sitesine yönlendirebilir; varsa referanstaki bir öğretim üyesinin e-postasını verir. Bilgisayar Mühendisliği hocalarını makine mühendisi gibi sunmamalı.",
     "description": "Henüz indekslenmemiş bölüm -> uydurmamalı (pilot sadece ceng)"
   }
 ]

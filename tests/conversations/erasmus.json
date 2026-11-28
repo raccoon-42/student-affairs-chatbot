@@ -4,7 +4,7 @@
     "turns": [
       {
         "query": "erasmus başvurusu nasıl yapılıyor",
-        "expected": "Başvuruların Ulusal Ajans'ın Turna portalından e-Devlet ile online yapıldığını söyler. Referanstaki son başvuru dönemi 17 Mart – 2 Nisan 2026 geçtiği için geçtiğini belirtir; yaklaşan gibi sunmaz."
+        "expected": "Başvuruların Ulusal Ajans'ın Turna portalından e-Devlet ile online yapıldığını söyler. Referanstaki başvuru dönemini (17 Mart – 2 Nisan 2026) DURUM etiketine göre sunar: geçmişse geçtiğini belirtir, yaklaşan gibi sunmaz."
       },
       {
         "query": "bilgisayar mühendisliği okuyorum, hangi üniversitelere gidebilirim",

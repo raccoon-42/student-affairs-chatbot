@@ -8,7 +8,7 @@
       },
       {
         "query": "son tarih ne",
-        "expected": "İçinde bulunulan 2026-2027 Güz yarıyılı için dersten çekilme son tarihinin 4 Aralık 2026 olduğunu söyler (henüz geçmedi). Geçmiş bir tarihi (ör. 4 Mayıs 2026) güncel gibi sunmaz."
+        "expected": "İçinde bulunulan yarıyılın dersten çekilme son tarihini verir (2026-2027 Güz: 4 Aralık 2026); referanstaki DURUM etiketine göre geçmişse geçtiğini söyler ve sıradaki yarıyılınkini (2026-2027 Bahar: 26 Nisan 2027) verebilir. Geçmiş bir tarihi güncel gibi sunmaz."
       },
       {
         "query": "formu nereden bulurum",
@@ -16,7 +16,7 @@
       },
       {
         "query": "peki bahar için",
-        "expected": "Sorunun dersten çekilme son tarihi olduğunu önceki mesajlardan anlar ve 2026-2027 Bahar yarıyılı için 26 Nisan 2027'yi verir."
+        "expected": "Sorunun dersten çekilme son tarihi olduğunu önceki mesajlardan anlar ve bahar yarıyılının son tarihini verir (2026-2027 Bahar: 26 Nisan 2027); referanstaki DURUM etiketine göre geçmişse geçtiğini söyler."
       }
     ]
   }
