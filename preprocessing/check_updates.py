@@ -400,6 +400,10 @@ def main():
     parser.add_argument("--dry-run", action="store_true",
                         help="scrape and report the diff, but don't parse, index or record state")
     args = parser.parse_args()
+    # into a pipe (`| tee`) Python holds its own lines back while the
+    # parsers it runs print at once: "=== mevzuat ===" landed below the
+    # output it heads. Line by line keeps the log in order
+    sys.stdout.reconfigure(line_buffering=True)
 
     unknown = [name for name in args.corpora if name not in SYNCS]
     if unknown:
