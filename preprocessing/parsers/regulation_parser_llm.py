@@ -30,9 +30,17 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
 from config import settings
 from preprocessing.parsers.llm_call import json_array
+from preprocessing.scrapers.fetch import BROWSER_UA
 
 RAW_DIR = Path(__file__).resolve().parent.parent / "data" / "raw" / "mevzuat"
 OUTPUT_DIR = Path(__file__).resolve().parent.parent / "data" / "processed" / "mevzuat"
+
+# Documents kept whole as one entry, with no MADDE search: the
+# discipline regulation's PDF is an announcement that it was repealed
+# (11.03.2023), which the model, finding no articles, returned nothing for.
+WHOLE_DOCUMENTS = {
+    "yuksek-ogretim-kurumlari-ogrenci-disiplin-yonetmeligi": "Duyuru",
+}
 
 # Documents whose İYTE PDF is a scan with no text layer: --all parses
 # these from the consolidated text on mevzuat.gov.tr instead.
@@ -61,15 +69,29 @@ PDF çıkarımı bazı kelimeleri bitişik yazmış (ör. "Dayanakve" -> "Dayana
 Ham metin:
 """
 
+# a law article (the scraper's kanunlar/*.txt) is one MADDE: split into
+# paragraphs, and a long paragraph into its items, so each part is a chunk
+# a question can find (Article 54 runs to 17,000 characters)
+LAW_PROMPT = """Aşağıda mevzuat.gov.tr'den bir kanun maddesi var; ilk satır maddenin başlığı.
+Öğrenci sorularına parça parça kaynak olabilsin diye fıkralarına böl ve JSON'a dönüştür.
+
+Kurallar:
+- Çıktı SADECE bir JSON dizisi olsun, başka hiçbir şey yazma.
+- Her fıkra için bir nesne: {"bolum": <ilk satırdaki başlık>, "madde": <madde numarası>, "baslik": ..., "metin": ...}
+- Bentleri (a, b, c, ç, ...) ayrı konular olan bir fıkrayı (ör. ceza türleri) her bent için ayrı nesneye böl.
+- "baslik": fıkra (ve bent) numarası ile kısa konusu (ör. "(1) a) Kınama", "(10) İtiraz").
+- "metin": parçanın tam metni, birebir. Satır sonlarına bölünmüş cümleleri birleştir, numaralandırmayı koru.
+  İptal notlarını (Anayasa Mahkemesi kararı) ve değişiklik notlarını olduğu gibi bırak. Asla özetleme.
+- Hiçbir fıkrayı ya da bendi atlama.
+
+Madde metni:
+"""
+
 # a scan has no text to extract: the model reads the attached PDF's pages
 SCAN_PROMPT = """Ekteki PDF taranmış bir üniversite yönetmeliği/yönergesi (metin katmanı yok).
 Sayfaları oku ve metni yapılandırılmış JSON'a dönüştür; okuyamadığın bir yeri tahmin etme, olduğu gibi bırak.
 
 """ + RULES
-
-
-BROWSER_UA = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
-              "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36")
 
 
 def extract_raw_text(pdf_path):
@@ -133,6 +155,16 @@ def write_articles(articles, stem):
     print(f"Wrote {output_txt.name} and {output_json.name}")
 
 
+def parse_law(text_path):
+    write_articles(json_array(LAW_PROMPT + text_path.read_text(encoding="utf-8"), timeout=900),
+                   text_path.stem)
+
+
+def keep_whole(pdf_path, title):
+    text = "\n".join(line.strip() for line in extract_raw_text(pdf_path).splitlines() if line.strip())
+    write_articles([{"bolum": None, "madde": None, "baslik": title, "metin": text}], pdf_path.stem)
+
+
 def parse_pdf(pdf_path):
     raw_text = extract_raw_text(pdf_path)
     if len(raw_text.strip()) < 200:
@@ -158,7 +190,11 @@ def main():
                 continue
             print(f"\n=== {entry['title']} ===")
             html_url = HTML_SOURCES.get(pdf_path.stem)
-            if html_url:
+            if pdf_path.suffix == ".txt":  # a law article the scraper saved
+                parse_law(pdf_path)
+            elif pdf_path.stem in WHOLE_DOCUMENTS:
+                keep_whole(pdf_path, WHOLE_DOCUMENTS[pdf_path.stem])
+            elif html_url:
                 restructure(extract_html_text(html_url), pdf_path.stem)
             else:
                 parse_pdf(pdf_path)
