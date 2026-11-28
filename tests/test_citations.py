@@ -342,3 +342,31 @@ def test_a_phrase_marker_needs_a_closer_chunk_than_the_cited_one():
     small = "Aynalı Salon pilates: Pazar günleri 10.00-12.00"
     answer = "Büyük Salon'da voleybol Pazartesi, Çarşamba ve Pazar günleri var [1]."
     assert add_phrase_markers(answer, [big, small]) == (answer, [])
+
+
+PROGRAM_LIST = ("İYTE lisans programlarının tam listesi (18 program): Fizik, Kimya, Bilgisayar "
+                "Mühendisliği, Makina Mühendisliği, Endüstriyel Tasarım, Mimarlık, Şehir ve Bölge "
+                "Planlama. Bu listede olmayan bir lisans programı İYTE'de yoktur.")
+DOUBLE_MAJOR = ("Çift ana dal programı bulunan bölümler: Mimarlık Fakültesi: Mimarlık, Şehir ve Bölge "
+                "Planlama. Mühendislik Fakültesi: Bilgisayar Mühendisliği, Kimya Mühendisliği.")
+ERASMUS_ID = ("Erasmus+ Anlaşmalı Üniversiteler – Mimarlık Fakültesi Endüstriyel Tasarım Bölümü: "
+              "Politecnico di Milano (İtalya), TU Delft (Hollanda).")
+
+
+def test_a_fact_several_chunks_have_takes_the_one_holding_it_with_its_subject():
+    # judge run 2026-11-28: "Endüstriyel Tasarım: Mimarlık Fakültesi'ne
+    # bağlı [19]", [19] the program list without faculties; "Mimarlık
+    # Fakültesi" was in three chunks, beside "Endüstriyel Tasarım" in one
+    answer = "- **Endüstriyel Tasarım:** Mimarlık Fakültesi'ne bağlı bir lisans programı [1]."
+    assert add_phrase_markers(answer, [PROGRAM_LIST, DOUBLE_MAJOR, ERASMUS_ID]) == (
+        "- **Endüstriyel Tasarım:** Mimarlık Fakültesi'ne bağlı bir lisans programı [1][3].", [3])
+
+
+def test_a_fact_and_its_subject_far_apart_in_a_chunk_add_nothing():
+    # a list grouped by faculty holds "Mühendislik Fakültesi" and, further
+    # on under another faculty, the program: that is no support
+    grouped = ("Mimarlık Fakültesi: Endüstriyel Tasarım, Mimarlık, Şehir ve Bölge Planlama, Mimari "
+               "Restorasyon, Kentsel Tasarım, Peyzaj, Yapı Bilgisi, Restorasyon Uygulamaları. "
+               "Mühendislik Fakültesi: Bilgisayar Mühendisliği, Kimya Mühendisliği, Gıda Mühendisliği.")
+    answer = "- **Endüstriyel Tasarım:** Mühendislik Fakültesi'ne bağlı bir lisans programı [1]."
+    assert add_phrase_markers(answer, [PROGRAM_LIST, grouped, DOUBLE_MAJOR]) == (answer, [])

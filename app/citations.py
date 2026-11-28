@@ -337,6 +337,9 @@ def add_date_markers(answer: str, chunks: List[str]) -> Tuple[str, List[int]]:
 
 # a word shorter than this ("ve", "da", "bir") pairs with anything
 MIN_PAIR_WORD = 4
+# a pair several chunks have counts in the one that holds it within this
+# many words of another pair of the same text (its subject)
+NEAR = 12
 # a bare address is matched from its name's start, the "-" and "." before
 # its first letter included (they hold no word): tried again at each later
 # letter and dot, a long dotted or hyphenated name was rescanned each time
@@ -352,6 +355,13 @@ def _blank_url(match):
     if match.group(1) == "":
         return "](" + _ADDRESS.sub(" ", match.group(0)[2:])
     return " "
+
+
+def _beside(pair, others, words):
+    """Fewest words between `pair` and any of `others` in a chunk's words."""
+    at = lambda wanted: [i for i, two in enumerate(zip(words, words[1:])) if two == wanted]
+    gaps = [abs(i - j) for other in others for i in at(pair) for j in at(other)]
+    return min(gaps, default=None)
 
 
 def add_phrase_markers(answer: str, chunks: List[str]) -> Tuple[str, List[int]]:
@@ -370,6 +380,7 @@ def add_phrase_markers(answer: str, chunks: List[str]) -> Tuple[str, List[int]]:
         common = {word for word, count in counts.items() if count > COMMON_SHARE * len(chunks)}
     chunk_pairs = [_pairs(chunk) for chunk in chunks]
     chunk_words = [set(tokenize(chunk)) for chunk in chunks]
+    chunk_order = [tokenize(chunk) for chunk in chunks]
     added = []
     lines = []
     for line in answer.split("\n"):
@@ -383,18 +394,37 @@ def add_phrase_markers(answer: str, chunks: List[str]) -> Tuple[str, List[int]]:
             sources = list(cited)
             words = set(tokenize(text)) - common
             best_cited = max((len(words & chunk_words[n - 1]) for n in cited), default=0)
-            for pair in sorted(_pairs(text)):
-                if any(len(word) < MIN_PAIR_WORD or word in common or word.isdigit() for word in pair):
-                    continue
-                if not any(counts[word] == 1 for word in pair):
-                    continue
+            usable = {pair for pair in _pairs(text) if not any(
+                len(word) < MIN_PAIR_WORD or word in common or word.isdigit() for word in pair)}
+            for pair in sorted(usable):
                 if any(pair in chunk_pairs[n - 1] for n in sources):
                     continue
                 holders = [m for m in range(1, len(chunks) + 1) if pair in chunk_pairs[m - 1]]
-                if len(holders) == 1 and len(words & chunk_words[holders[0] - 1]) > best_cited:
-                    sources.append(holders[0])
-                    added.append(holders[0])
-                    marker += f"[{holders[0]}]"
+                if (len(holders) == 1 and any(counts[word] == 1 for word in pair)
+                        and len(words & chunk_words[holders[0] - 1]) > best_cited):
+                    pick = holders[0]
+                elif len(holders) > 1:
+                    # judge run 2026-11-28: "Endüstriyel Tasarım: Mimarlık
+                    # Fakültesi'ne bağlı [19]", [19] the program list; three
+                    # chunks had "Mimarlık Fakültesi", one right beside
+                    # "Endüstriyel Tasarım". Near, so a list grouped by
+                    # faculty can't back a program under another faculty;
+                    # the subject one the cited chunks have, or on the
+                    # logged failures two of four picks were wrong ("kurul
+                    # kararı", "öğrenim hareketliliği" in no cited chunk)
+                    subjects = {other for other in usable if not set(other) & set(pair)
+                                and any(other in chunk_pairs[n - 1] for n in cited)}
+                    gaps = {m: _beside(pair, subjects, chunk_order[m - 1]) for m in holders}
+                    near = sorted((gap, m) for m, gap in gaps.items() if gap is not None and gap <= NEAR)
+                    if not near:
+                        continue
+                    pick = near[0][1]
+                else:
+                    continue
+                if pick not in sources:
+                    sources.append(pick)
+                    added.append(pick)
+                    marker += f"[{pick}]"
             out.append(line[start:run.start()] + marker)
             start = run.end()
         out.append(line[start:])
