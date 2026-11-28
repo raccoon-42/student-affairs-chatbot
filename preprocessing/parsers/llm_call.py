@@ -2,16 +2,27 @@
 array out. It runs on PARSER_MODEL (Sonnet), not the chat model: a parsing
 mistake (a wrong date, a dropped article) stays invisible until a student
 gets a wrong answer, and parsing only re-runs for documents that changed."""
+import base64
 import json
 import re
 import time
+from pathlib import Path
 
 import requests
 
 from config import settings
 
 
-def json_array(prompt, timeout=600):
+def json_array(prompt, timeout=600, pdf=None):
+    """`pdf`: a PDF the model reads itself, for a scan with no text layer."""
+    content, extra = prompt, {}
+    if pdf is not None:
+        data = base64.b64encode(Path(pdf).read_bytes()).decode()
+        content = [{"type": "text", "text": prompt},
+                   {"type": "file", "file": {"filename": Path(pdf).name,
+                                             "file_data": f"data:application/pdf;base64,{data}"}}]
+        # the model reads the pages: never quietly OCR'd by another engine
+        extra = {"plugins": [{"id": "file-parser", "pdf": {"engine": "native"}}]}
     # transient TLS resets and timeouts happen on long uploads: retry first
     for attempt in range(3):
         try:
@@ -20,11 +31,12 @@ def json_array(prompt, timeout=600):
                 headers={"Authorization": f"Bearer {settings.OPENROUTER_API_KEY}"},
                 json={
                     "model": settings.PARSER_MODEL,
-                    "messages": [{"role": "user", "content": prompt}],
+                    "messages": [{"role": "user", "content": content}],
                     # without it OpenRouter applies its own cap, and the
                     # model's thinking counts against the same budget
                     "max_tokens": settings.PARSER_MAX_TOKENS,
                     "usage": {"include": True},  # OpenRouter adds the charged cost
+                    **extra,
                 },
                 timeout=timeout,
             )
