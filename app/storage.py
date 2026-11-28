@@ -369,6 +369,21 @@ def delete_conversation(conversation_id: str, email: str):
             conn.execute("DELETE FROM feedback WHERE conversation_id = ?", (conversation_id,))
 
 
+# ---------- retention ----------
+
+def purge_expired() -> dict:
+    """Delete what is past the periods the privacy notice states: usage rows
+    (with their emails and IPs) and ratings. Conversations stay until their
+    owner deletes them."""
+    now = time.time()
+    with _connect() as conn:
+        usage = conn.execute("DELETE FROM usage_log WHERE created_at < ?",
+                             (now - settings.USAGE_RETENTION_DAYS * 86400,)).rowcount
+        feedback = conn.execute("DELETE FROM feedback WHERE created_at < ?",
+                                (now - settings.FEEDBACK_RETENTION_DAYS * 86400,)).rowcount
+    return {"usage": usage, "feedback": feedback}
+
+
 # ---------- feedback ----------
 
 def pseudonym(key: str) -> str:

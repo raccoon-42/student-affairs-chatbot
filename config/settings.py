@@ -175,6 +175,11 @@ COOKIE_SECURE = os.getenv("COOKIE_SECURE", "") == "1"
 # grant access forever. Matches the auth cookie's max-age.
 AUTH_SESSION_TTL_DAYS = int(os.getenv("AUTH_SESSION_TTL_DAYS", "30"))
 
+# How long usage rows (each with its email or IP) and ratings are kept: the
+# periods the privacy notice states. The API purges older rows daily.
+USAGE_RETENTION_DAYS = int(os.getenv("USAGE_RETENTION_DAYS", "365"))
+FEEDBACK_RETENTION_DAYS = int(os.getenv("FEEDBACK_RETENTION_DAYS", "730"))
+
 # API (used by integration tests)
 API_URL = os.getenv("API_URL", "http://localhost:8000")
 
