@@ -742,22 +742,21 @@ async function send(query, image = null) {
     let sources = [];
     let usage = null;
     let turnId = null;
-    if (answer !== appConfig.off_topic_message) {
-      const params = new URLSearchParams({ session_id: conversation.id });
-      const data = await fetch(`/chat/sources?${params}`)
-        .then((r) => (r.ok ? r.json() : {}))
-        .catch(() => ({}));
-      sources = data.sources ?? [];
-      usage = data.usage ?? null;
-      turnId = data.turn_id ?? null;
-      // the server drops citation markers that point at unrelated chunks
-      // after the stream; render and keep its version
-      if (data.answer) answer = data.answer;
-      if (usage) {
-        conversation.tokens = (conversation.tokens || 0)
-          + usage.prompt_tokens + usage.completion_tokens;
-        if (usage.cost) conversation.cost = (conversation.cost || 0) + usage.cost;
-      }
+    // a refusal comes back too: no sources, but a turn id for its thumbs
+    const params = new URLSearchParams({ session_id: conversation.id });
+    const data = await fetch(`/chat/sources?${params}`)
+      .then((r) => (r.ok ? r.json() : {}))
+      .catch(() => ({}));
+    sources = data.sources ?? [];
+    usage = data.usage ?? null;
+    turnId = data.turn_id ?? null;
+    // the server drops citation markers that point at unrelated chunks
+    // after the stream; render and keep its version
+    if (data.answer) answer = data.answer;
+    if (usage) {
+      conversation.tokens = (conversation.tokens || 0)
+        + usage.prompt_tokens + usage.completion_tokens;
+      if (usage.cost) conversation.cost = (conversation.cost || 0) + usage.cost;
     }
     const botMessage = { role: "bot", text: answer, at: Date.now(), sources, usage, turnId };
     conversation.messages.push(botMessage);

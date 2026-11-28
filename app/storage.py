@@ -425,17 +425,22 @@ def record_feedback(turn_id: str, conversation_id: str, key: str, rating: int, q
     return inserted.rowcount == 1
 
 
-def list_feedback(days: float = 30, rating: int = None) -> list:
-    """Newest first, without the context: the admin page opens one at a time."""
+def list_feedback(days: float = 30, rating: int = None, refused: bool = False) -> list:
+    """Newest first, without the context: the admin page opens one at a time.
+    `refused`: only the disliked refusals (a dislike's context says so)."""
     since = time.time() - days * 86400
     where = "created_at >= ?" + (" AND rating = ?" if rating else "")
     params = (since, rating) if rating else (since,)
+    is_refusal = "json_extract(context, '$.refused') IS NOT NULL"
+    if refused:
+        where += f" AND {is_refusal}"
     with _connect() as conn:
         rows = conn.execute(
             f"""SELECT id, key, rating, query, response, context IS NOT NULL AS has_context,
-                       created_at
+                       {is_refusal} AS refused, created_at
                 FROM feedback WHERE {where} ORDER BY created_at DESC""", params).fetchall()
-    return [dict(row) | {"has_context": bool(row["has_context"])} for row in rows]
+    return [dict(row) | {"has_context": bool(row["has_context"]), "refused": bool(row["refused"])}
+            for row in rows]
 
 
 def feedback_detail(feedback_id: int) -> dict | None:
