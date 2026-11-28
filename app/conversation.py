@@ -7,6 +7,7 @@ fake in tests) — history is owned by the instance, not the module.
 import re
 import sys
 import time
+import unicodedata
 import uuid
 from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor, wait
@@ -269,6 +270,64 @@ FAQ_AUDIENCES = {
 }
 
 
+def _ascii_words(text):
+    """Lowercase ASCII words, as students type them: "Erdoğmuş'un" ->
+    "erdogmus", "un"."""
+    text = unicodedata.normalize("NFKD", text.lower().replace("ı", "i"))
+    return re.findall(r"[a-z0-9]+", "".join(ch for ch in text if not unicodedata.combining(ch)))
+
+
+def _said(part, words):
+    """A name part is in the question as a word, or as the start of one
+    with a suffix ("palayı"); a short part only as a whole word."""
+    return any(word == part or (len(part) >= 4 and word.startswith(part)) for word in words)
+
+
+def _name_parts(title):
+    """(as written, as typed) for each word of a person's name; "Nesli
+    Erdoğmuş (on leave)": the note is not a name."""
+    written = re.findall(r"\w+", re.sub(r"\(.*?\)", " ", title or ""))
+    return [(word, typed) for word in written for typed in _ascii_words(word)[:1]]
+
+
+def _names_someone(results, *texts):
+    """The name of a person the search found whom the question names: the
+    surname and another of their names. A surname alone is a word too
+    often ("pala")."""
+    words = [word for text in texts for word in _ascii_words(text)]
+    for result in results.get("people", []):
+        metadata = result.get("metadata") or {}
+        name = [typed for _, typed in _name_parts(metadata.get("document_title"))]
+        if (metadata.get("kind") == "person" and len(name) >= 2
+                and _said(name[-1], words) and any(_said(part, words) for part in name[:-1])):
+            return metadata["document_title"]
+    return None
+
+
+def _name_note(people, *texts):
+    """Lines naming everyone whose name holds a name from the question,
+    as first, middle or surname. Given "furkan hoca kimdir" and all three
+    Furkans, the model named the two whose first name it is (6 of 6
+    answers), a prompt rule notwithstanding. `people`: (marker, result)."""
+    words = [word for text in texts for word in _ascii_words(text)]
+    holders = {}
+    for n, result in people:
+        metadata = result.get("metadata") or {}
+        if metadata.get("kind") != "person":
+            continue
+        for written, typed in _name_parts(metadata.get("document_title")):
+            # four letters at least: "Can", "Ece" are words too
+            if len(typed) >= 4 and _said(typed, words):
+                holders.setdefault(written, []).append(f"[{n}] {metadata['document_title']}")
+    # a full name ("nesli erdoğmuş") is one line, not one per name
+    lines = {}
+    for name, names in holders.items():
+        lines.setdefault(tuple(names), []).append(name)
+    return "\n".join(f'Sorudaki "{" ".join(name)}" adını (ilk ad, ikinci ad ya da soyadı olarak) '
+                     f'taşıyan {len(names)} kişi: ' + ", ".join(names)
+                     for names, name in lines.items())
+
+
 class Conversation:
     def __init__(self, llm, retriever, model, max_exchanges=5, gate=None, rewriter=None):
         self._llm = llm
@@ -477,6 +536,18 @@ class Conversation:
             self._track("gate", self._gate._model, self._gate.last_usage)
             self._log_row("gate", f"{time.perf_counter() - start:.2f}s",
                           f"verdict {answer}")
+            if answer == "off_topic":
+                # the gate sees only the question, and a bare name
+                # ("nuri furkan pala ne") read as off-topic; the search
+                # knows who works here
+                try:
+                    found = started["results"].result()
+                except Exception:  # a failed search leaves the refusal as it is
+                    found = {}
+                named = _names_someone(found, search_query, query)
+                if named:
+                    self._log_row("gate", "", f"overruled: names {named}", private=True)
+                    answer = "ok"
             if answer != "ok":
                 return answer
         yield STAGE_SEARCHING
@@ -511,12 +582,15 @@ class Conversation:
         # every chunk gets a [n] marker; the model cites them inline and
         # last_sources[n-1] is what marker [n] points to
         numbered = {corpus: [] for corpus in corpora}
+        people = []  # (marker, result), for the name note
         self.last_sources = []
         self._chunk_texts = []
         for corpus in corpora:
             for result in results.get(corpus, []):
                 self.last_sources.append(self._source_entry(corpus, result))
                 self._chunk_texts.append(result["text"])
+                if corpus == "people":
+                    people.append((len(self.last_sources), result))
                 # the marker ends the chunk too: a fact on a chunk's last line
                 # (an office number) sat right before the NEXT chunk's marker,
                 # and the model cited that one (4 of 10 office answers)
@@ -538,7 +612,9 @@ class Conversation:
             forms_context="\n\n".join(numbered["forms"]),
             sks_context="\n\n".join(numbered["sks"]),
             programs_context="\n\n".join(numbered["programs"]),
-            people_context="\n\n".join(numbered["people"]),
+            people_context="\n\n".join(
+                ([note] if (note := _name_note(people, search_query, query)) else [])
+                + numbered["people"]),
             courses_context="\n\n".join(numbered["courses"]),
             course_departments=", ".join(results.get("course_departments") or []) or "yok",
             guides_context="\n\n".join(numbered["guides"]),

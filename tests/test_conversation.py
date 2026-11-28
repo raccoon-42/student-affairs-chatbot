@@ -1,5 +1,6 @@
 """Conversation tested with fakes on both seams: no LLM, no vector store."""
 from app.conversation import Conversation, QueryRewriter, STAGE_GATING, STAGE_SEARCHING, STAGE_WRITING
+from app.guardrails import REFUSALS
 from config import settings
 
 
@@ -181,6 +182,52 @@ def test_the_students_words_stay_out_of_the_server_log(capsys):
     logged = capsys.readouterr().err
     assert "finaller" not in logged and "Final sınavları" not in logged
     assert any("finaller ne zmn" in line for line in conversation.last_debug)
+
+
+class PeopleRetriever(FakeRetriever):
+    """Returns Nuri Furkan Pala's person chunk for every question."""
+    def retrieve_all(self, query, audience=None, also=()):
+        results = super().retrieve_all(query, audience, also)
+        results["people"] = [{"text": "Nuri Furkan Pala — Research Assistant", "score": 1.0,
+                              "metadata": {"document_title": "Nuri Furkan Pala", "kind": "person",
+                                           "source_url": "https://example.test/pala/"}}]
+        return results
+
+
+def test_a_question_naming_someone_in_the_people_data_is_not_refused():
+    # the gate sees only the question: a bare name ("nuri furkan pala ne")
+    # read as off-topic, and the follow-up about him too
+    questions = ["nuri furkan pala ne", "nuri furkan palayı saymadın", "Nuri Pala kimdir",
+                 "Tarkan kimdir", "pala nedir"]
+    conversation = Conversation(FakeLLM(reply="cevap"), PeopleRetriever(), model="test-model",
+                                gate=RecordingGate(refuse=questions))
+    answers = [conversation.respond(question) for question in questions]
+    # surname plus another of his names, a suffix allowed; not a surname alone
+    assert answers == ["cevap", "cevap", "cevap", REFUSALS["off_topic"], REFUSALS["off_topic"]]
+
+
+def test_everyone_holding_a_name_from_the_question_is_listed_for_the_model():
+    # "furkan hoca kimdir": the model got all three Furkans and still named
+    # two, skipping the one whose first name is Nuri (6 of 6 answers)
+    class Furkans(FakeRetriever):
+        def retrieve_people(self, query, top_k=3):
+            return [{"text": f"{name} — Bilgisayar Mühendisliği", "score": 1.0,
+                     "metadata": {"document_title": name, "kind": "person"}}
+                    for name in ("Furkan Eren Uzyıldırım", "Nuri Furkan Pala (on leave)",
+                                 "Selma Tekir")]
+
+    llm = FakeLLM()
+    conversation = Conversation(llm, Furkans(), model="test-model")
+    conversation.respond("furkan hoca kimdir")
+    context = llm.calls[0][1][-1]["content"]
+    people = [entry for entry in conversation.last_reference if "Furkan" in entry]
+    numbers = [entry.split("]")[0] + "]" for entry in people]
+    note = next(line for line in context.splitlines() if "Furkan" in line and "2 kişi" in line)
+    assert all(number in note for number in numbers) and "Selma" not in note
+
+    llm = FakeLLM()
+    Conversation(llm, Furkans(), model="test-model").respond("sınavlar ne zaman")
+    assert "kişi:" not in llm.calls[0][1][-1]["content"]  # no name, no note
 
 
 def test_a_refused_question_has_no_turn():
