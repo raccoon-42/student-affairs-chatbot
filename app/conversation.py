@@ -353,6 +353,11 @@ class Conversation:
         self.turns = OrderedDict()
         self.last_turn_id = None  # the latest answer's, None after a refusal
         self._pending_search_query = self._pending_model = None
+        # what the latest answer cited, offered again next turn: a follow-up
+        # ("formu nereden bulurum") searches for itself, and a fact repeated
+        # from the earlier answer got the marker of an unrelated chunk
+        self._carried = []  # (corpus, result)
+        self._turn_results = []  # (corpus, result) per marker of the running turn
 
     def _log(self, line):
         print(line, file=sys.stderr)
@@ -575,6 +580,13 @@ class Conversation:
             self._log_row("routing", f"-{len(routing['dropped'])}", detail)
         corpora = ("calendar", "regulations", "faq", "forms", "sks", "programs", "people",
                    "courses", "guides")
+        carried = [(corpus, result) for corpus, result in self._carried
+                   if all(result["text"] != other["text"] for other in results.get(corpus, []))]
+        if carried:
+            results = dict(results)
+            for corpus, result in carried:
+                results[corpus] = [*results.get(corpus, []), result]
+            self._log_row("carried", f"+{len(carried)}", "chunks the previous answer cited")
         counts = [f"{corpus} {len(results.get(corpus, []))}" for corpus in corpora]
         self._log_row("chunks", str(sum(len(results.get(c, [])) for c in corpora)),
                       " · ".join(counts[:5]) + f"\n{'':<20}" + " · ".join(counts[5:]))
@@ -585,10 +597,12 @@ class Conversation:
         people = []  # (marker, result), for the name note
         self.last_sources = []
         self._chunk_texts = []
+        self._turn_results = []
         for corpus in corpora:
             for result in results.get(corpus, []):
                 self.last_sources.append(self._source_entry(corpus, result))
                 self._chunk_texts.append(result["text"])
+                self._turn_results.append((corpus, result))
                 if corpus == "people":
                     people.append((len(self.last_sources), result))
                 # the marker ends the chunk too: a fact on a chunk's last line
@@ -721,6 +735,8 @@ class Conversation:
         self._messages[-1] = {"role": "user", "content": self._pending_query}
         self._messages.append({"role": "assistant", "content": answer})
         self._record_turn(answer)
+        cited = sorted({int(n) for n in re.findall(r"\[(\d{1,4})\]", answer)})
+        self._carried = [self._turn_results[n - 1] for n in cited if 0 < n <= len(self._turn_results)]
 
         # system prompt + last N user/assistant pairs
         limit = 1 + 2 * self._max_exchanges
