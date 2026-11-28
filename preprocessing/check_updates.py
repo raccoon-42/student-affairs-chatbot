@@ -379,6 +379,20 @@ def sync_courses(old, dry_run):
     return new
 
 
+def check_eval_labels():
+    """The retrieval eval names each case's chunk by its text, and a
+    re-parse changes text: a stale label is cut back to the heading its
+    chunk kept, or listed for a person (scripts/eval_retrieval.py
+    --labels). Only where the dataset is: the image has no tests/."""
+    if not (settings.ROOT / "tests" / "data" / "retrieval_eval").is_dir():
+        return
+    print("\n=== eval labels ===")
+    try:
+        run_module("scripts.eval_retrieval", "--labels")
+    except subprocess.CalledProcessError:  # the corpus is fine; the eval needs a look
+        print("[eval labels] some labels match no chunk, see above", file=sys.stderr)
+
+
 SYNCS = {
     "faq": sync_faq,
     "takvim": sync_takvim,
@@ -422,6 +436,8 @@ def main():
         if new is not None:
             record_state(name, new)
 
+    if not args.dry_run:
+        check_eval_labels()
     if failed:
         sys.exit(f"\nfailed: {', '.join(failed)} — state kept, will retry next run")
 

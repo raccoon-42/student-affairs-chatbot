@@ -133,9 +133,8 @@ def load_cases(sources):
     return cases
 
 
-def stale_labels(cases, client):
-    """Labels that match no chunk at all: the corpus changed under them,
-    so their case would count as a retrieval miss when it isn't one."""
+def collection_chunks(cases, client):
+    """Every chunk of the collections the cases name, as (text, metadata)."""
     chunks = {}
     for name in {p["collection"] for case in cases for p in case["relevant"]}:
         chunks[name], offset = [], None
@@ -144,8 +143,81 @@ def stale_labels(cases, client):
             chunks[name] += [(p.payload["text"], p.payload.get("metadata", {})) for p in points]
             if offset is None:
                 break
+    return chunks
+
+
+def stale_labels(cases, chunks):
+    """Labels that match no chunk at all: the corpus changed under them,
+    so their case would count as a retrieval miss when it isn't one."""
     return [(case, p) for case in cases for p in case["relevant"]
             if first_rank(p, chunks[p["collection"]]) is None]
+
+
+# a cut label must still name its chunk: this long at least, ending where
+# the old label had a boundary (a line break, " (", " - ", ":"), not inside
+# a sentence: "27 Ocak 2027 Çarşamba tarihinde Lisans" named another event
+MIN_LABEL_CHARS = 30
+LABEL_BOUNDARIES = "\n(-–—:"
+
+
+def repair_label(predicate, chunks):
+    """A stale label with each `contains` part cut back to the longest start
+    a chunk still has: a re-parse keeps a chunk's heading ("ÖĞRENCİ
+    TOPLULUKLARI\nKimya Topluluğu") and rewrites the text after it, and the
+    generated labels are a chunk's first 180 characters. Where the cut is
+    in several chunks ("yapay zeka alanında..." is in "güvenilir yapay
+    zeka alanında..." too), the title of the one it starts is added. None
+    when no cut names one chunk: the chunk is gone or its fact changed,
+    for a person to decide."""
+    texts = [text.casefold() for text, _ in chunks]
+    parts = []
+    for part in predicate.get("contains", []):
+        cut = part
+        while cut and not any(cut.casefold() in text for text in texts):
+            cut = cut[:-1]
+        if len(cut) < len(part):  # back to a boundary of the old label
+            while cut and part[len(cut):].lstrip(" ")[:1] not in LABEL_BOUNDARIES:
+                cut = cut[:-1]
+        cut = cut.rstrip(" \n([{-–—:,;")
+        if len(cut) < MIN_LABEL_CHARS:
+            return None
+        parts.append(cut)
+    repaired = {**predicate, "contains": parts}
+    held = [(text, metadata) for text, metadata in chunks if matches(repaired, text, metadata)]
+    if len(held) > 1:
+        starts = [metadata for text, metadata in held
+                  if parts and text.casefold().startswith(parts[0].casefold())]
+        if len(starts) == 1 and starts[0].get("document_title"):
+            repaired["metadata"] = {**predicate.get("metadata", {}),
+                                    "document_title": starts[0]["document_title"]}
+            held = [chunk for chunk in held if matches(repaired, *chunk)]
+    return repaired if len(held) == 1 else None
+
+
+def fix_labels(stale, chunks):
+    """Writes the labels repair_label can cut back into their dataset
+    files; returns the (case, label) pairs it couldn't."""
+    left, by_source = [], defaultdict(list)
+    for case, predicate in stale:
+        repaired = repair_label(predicate, chunks[predicate["collection"]])
+        if repaired is None:
+            left.append((case, predicate))
+            continue
+        print(f"repaired {case['source']}/{case['id']}: "
+              f"{json.dumps(predicate['contains'], ensure_ascii=False)}\n"
+              f"      -> {json.dumps(repaired['contains'], ensure_ascii=False)}")
+        by_source[case["source"]].append((case["id"], predicate, repaired))
+    for source, repairs in by_source.items():
+        path = DATASET_DIR / f"{source}.json"
+        data = json.loads(path.read_text(encoding="utf-8"))
+        for case in data["cases"]:
+            for case_id, predicate, repaired in repairs:
+                if case["id"] == case_id:
+                    case["relevant"] = [repaired if p == predicate else p
+                                        for p in case["relevant"]]
+        # the datasets are written one level deep (build_retrieval_eval.py)
+        path.write_text(json.dumps(data, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    return left
 
 
 def run(cases, make_client, embedder):
@@ -283,6 +355,9 @@ def main():
     parser.add_argument("--source", nargs="+", choices=SOURCES, default=list(SOURCES))
     parser.add_argument("--misses", action="store_true", help="list the production misses")
     parser.add_argument("--out", type=Path, help="write per-case ranks as JSON")
+    parser.add_argument("--labels", action="store_true",
+                        help="only check the labels against the index, and cut back the stale "
+                             "ones that still name one chunk (preprocessing.check_updates runs this)")
     args = parser.parse_args()
 
     from qdrant_client import QdrantClient
@@ -296,11 +371,17 @@ def main():
         return QdrantClient(settings.QDRANT_URL, api_key=settings.QDRANT_API_KEY,
                             check_compatibility=False)
 
-    stale = stale_labels(cases, make_client())
+    chunks = collection_chunks(cases, make_client())
+    stale = stale_labels(cases, chunks)
+    if args.labels:
+        stale = fix_labels(stale, chunks)
     for case, predicate in stale:
         print(f"stale label in {case['source']}/{case['id']}: {json.dumps(predicate, ensure_ascii=False)}")
     if stale:
         sys.exit(f"{len(stale)} labels match no chunk; fix them before scoring")
+    if args.labels:
+        print(f"all {sum(len(case['relevant']) for case in cases)} labels match a chunk")
+        return
     embedder = CachedEmbedder(default_embedder())
     try:
         records = run(cases, make_client, embedder)

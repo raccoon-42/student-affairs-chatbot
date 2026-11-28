@@ -30,6 +30,9 @@ services:
       # corpora, manifests and index_state.json stay on the host, shared
       # with manual runs of the scrapers/parsers/vectorizer
       - ./preprocessing/data:/app/preprocessing/data
+      # the image has no tests/: mounted here, the check also repairs the
+      # retrieval eval's labels after a reindex (check_eval_labels)
+      - ./tests/data/retrieval_eval:/app/tests/data/retrieval_eval
     depends_on:
       - qdrant
     # baseline check on first start, then daily (the script says when)
