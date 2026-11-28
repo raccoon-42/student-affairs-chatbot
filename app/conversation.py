@@ -212,11 +212,12 @@ class QueryRewriter:
             # reasoning ("bu kısaltmayı tahmin etmek riskli...") instead of
             # one question; none of 330 real rewrites had a line break
             if "\n" in rewritten:
-                print(f"[rewrite] not a single question, using raw query: {rewritten[:80]!r}",
-                      file=sys.stderr)
+                # the rewrite holds the student's words: not in the server log
+                print(f"[rewrite] not a single question ({len(rewritten)} chars), "
+                      "using raw query", file=sys.stderr)
                 return query
             if _IYTE.search(query) and not _IYTE.search(rewritten):
-                print(f"[rewrite] dropped İYTE, using raw query: {rewritten[:80]!r}", file=sys.stderr)
+                print("[rewrite] dropped İYTE, using raw query", file=sys.stderr)
                 return query
             # capitals and punctuation alone don't make a new question (53 of
             # 197 changed eval rewrites); the prompt can't stop Haiku doing it
@@ -298,10 +299,17 @@ class Conversation:
         print(line, file=sys.stderr)
         self.last_debug.append(line)
 
-    def _log_row(self, label, value, detail=""):
+    def _log_row(self, label, value, detail="", private=False):
         """Aligned three-column log line: stage, timing/count, detail —
-        reads as a table in the dev card (monospace) and in stderr."""
-        self._log(f"{label:<10}{value:>8}  {detail}".rstrip())
+        reads as a table in the dev card (monospace) and in stderr. A
+        `private` detail holds the student's words: the dev card and a
+        dislike's context get it, the server log only the timing."""
+        row = f"{label:<10}{value:>8}"
+        if private:
+            print(row, file=sys.stderr)
+            self.last_debug.append(f"{row}  {detail}".rstrip())
+            return
+        self._log(f"{row}  {detail}".rstrip())
 
     def _track(self, kind, model, usage):
         """One LLM call of the current turn, for per-kind cost accounting."""
@@ -425,7 +433,8 @@ class Conversation:
             search_query = self._rewriter.image_query(query, image)
             self._track("image", self._rewriter.image_model, self._rewriter.last_usage)
             self._log_row("image", f"{time.perf_counter() - extract_start:.2f}s",
-                          f"search query: {search_query!r}" if search_query != query else "")
+                          f"search query: {search_query!r}" if search_query != query else "",
+                          private=True)
             if not query:
                 query = search_query
         elif self._rewriter is not None:
@@ -437,7 +446,7 @@ class Conversation:
             self._track("rewrite", self._rewriter._model, self._rewriter.last_usage)
             self._log_row("rewrite", f"{time.perf_counter() - rewrite_start:.2f}s",
                           f"{query!r}\n{'':<20}-> {search_query!r}"
-                          if search_query != query else "unchanged")
+                          if search_query != query else "unchanged", private=True)
         # expanded here, not only inside retrieval, so the gate and the
         # model's "(anlaşılan soru: ...)" see "yüksek lisans" too
         return query, normalize_query(search_query)

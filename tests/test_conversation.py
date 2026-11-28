@@ -172,6 +172,17 @@ def test_only_as_many_turns_as_the_history_are_kept():
     assert list(conversation.turns) == ids[-2:]
 
 
+def test_the_students_words_stay_out_of_the_server_log(capsys):
+    # the dev card and a dislike's context keep them; stderr goes to docker logs
+    conversation = Conversation(FakeLLM(reply="cevap"), FakeRetriever(), model="test-model",
+                                rewriter=QueryRewriter(FakeLLM(reply="Final sınavları ne zaman?"),
+                                                       "small-model"))
+    conversation.respond("finaller ne zmn")
+    logged = capsys.readouterr().err
+    assert "finaller" not in logged and "Final sınavları" not in logged
+    assert any("finaller ne zmn" in line for line in conversation.last_debug)
+
+
 def test_a_refused_question_has_no_turn():
     conversation = Conversation(FakeLLM(), FakeRetriever(), model="test-model",
                                 gate=RecordingGate(refuse=["hava nasıl"]))
