@@ -12,10 +12,15 @@ import requests
 _session = requests.Session()
 
 
-def fetch(url, timeout=30):
+# for sites that turn away non-browser agents (mevzuat.gov.tr 403s them)
+BROWSER_UA = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
+              "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36")
+
+
+def fetch(url, timeout=30, headers=None):
     for attempt in range(3):
         try:
-            resp = _session.get(url, timeout=timeout)
+            resp = _session.get(url, timeout=timeout, headers=headers)
             resp.raise_for_status()
             time.sleep(0.5)
             return resp
