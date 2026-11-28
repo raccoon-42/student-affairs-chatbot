@@ -427,4 +427,15 @@ def test_store_sends_the_configured_api_key(monkeypatch):
     monkeypatch.setattr(settings, "QDRANT_API_KEY", "k")
     monkeypatch.setattr(qdrant_client, "QdrantClient", lambda *a, **k: seen.append(k) or client)
     QdrantVectorStore().search("c", QUERY, limit=1)
-    assert seen == [{"api_key": "k"}]
+    assert [k["api_key"] for k in seen] == ["k"]
+
+
+def test_the_client_keeps_its_connections_on_this_machine_too(monkeypatch):
+    # qdrant-client turns keep-alive off for localhost: every request opened
+    # a connection, and under the eval's load Docker Desktop dropped some
+    # (4 and 8 of 3000 requests; 0 and 0 kept alive)
+    from app.retrieval import qdrant_client
+    from config import settings
+    monkeypatch.setattr(settings, "QDRANT_API_KEY", None)  # no key over http, no warning
+    client = qdrant_client("http://localhost:6333")
+    assert client._client._rest_args["limits"].max_keepalive_connections > 0
