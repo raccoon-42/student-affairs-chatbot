@@ -5,7 +5,9 @@ hardcoding constants itself, so the indexer and the retriever can never
 disagree on which model or collection is in force.
 """
 import os
+import warnings
 from pathlib import Path
+from urllib.parse import urlparse
 
 from dotenv import load_dotenv
 
@@ -18,6 +20,11 @@ QDRANT_URL = os.getenv("QDRANT_URL", "http://localhost:6333")
 # sent to Qdrant as its api-key; the server in docker-compose.yml requires
 # it. Unset sends none (a server without a key, the tests' in-memory one)
 QDRANT_API_KEY = os.getenv("QDRANT_API_KEY") or None
+# qdrant-client warns at every client made with a key over plain http, so
+# each vectorizer run of a corpus check printed it. Silenced only where http
+# stays on this machine or the compose network; elsewhere it still warns
+if urlparse(QDRANT_URL).hostname in ("localhost", "127.0.0.1", "qdrant"):
+    warnings.filterwarnings("ignore", message="Api key is used with an insecure connection")
 CALENDAR_COLLECTION = os.getenv("CALENDAR_COLLECTION", "calendar")
 REGULATIONS_COLLECTION = os.getenv("REGULATIONS_COLLECTION", "regulations")
 FAQ_COLLECTION = os.getenv("FAQ_COLLECTION", "faq")
