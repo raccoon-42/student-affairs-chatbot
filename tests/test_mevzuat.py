@@ -104,8 +104,10 @@ def test_a_scanned_calendar_is_read_from_the_pdf_and_an_empty_one_is_not_written
 def test_an_faq_source_with_no_pairs_writes_nothing(tmp_path, monkeypatch):
     from preprocessing.scrapers import faq_scraper
 
-    monkeypatch.setattr(faq_scraper, "SOURCES", [{"url": "https://x/faq.pdf", "format": "pdf",
+    monkeypatch.setattr(faq_scraper, "SOURCES", [{"link": "sorular", "format": "pdf",
                                                   "audience": "lisans"}])
+    monkeypatch.setattr(faq_scraper, "source_urls", lambda html: {"lisans": "https://x/faq.pdf"})
+    monkeypatch.setattr(faq_scraper, "_get", lambda url: type("R", (), {"text": ""}))
     monkeypatch.setattr(faq_scraper, "fetch_pdf_lines", lambda url: [""])
     monkeypatch.setattr(faq_scraper, "OUTPUT_PATH", tmp_path / "faq.json")
     with pytest.raises(SystemExit, match="old FAQ stays"):
