@@ -12,9 +12,10 @@ or:  uv run python preprocessing/parsers/regulation_parser_llm.py --html <url> <
 or:  uv run python preprocessing/parsers/regulation_parser_llm.py --all
 --all walks the scrape manifest and parses every mevzuat PDF that has
 no output yet, so it is safe to rerun after a partial failure.
---html is for documents whose İYTE PDF is a scan with no text layer:
-point it at the consolidated text on mevzuat.gov.tr instead (the site
-403s non-browser agents, so the fetch sends a browser User-Agent).
+A PDF with no text layer (a scan) goes to the model as the PDF itself,
+which reads the pages. --html is for documents with a consolidated text
+on mevzuat.gov.tr, better than any scan (the site 403s non-browser
+agents, so the fetch sends a browser User-Agent).
 Outputs land in preprocessing/data/processed/mevzuat/<name>.{txt,json}.
 Requires OPENROUTER_API_KEY in the environment / .env.
 """
@@ -41,10 +42,7 @@ HTML_SOURCES = {
         "?MevzuatTur=8&MevzuatNo=38653&MevzuatTertip=5",
 }
 
-PROMPT = """Aşağıda bir üniversite yönetmeliğinin PDF'inden çıkarılmış ham metin var.
-PDF çıkarımı bazı kelimeleri bitişik yazmış (ör. "Dayanakve" -> "Dayanak ve"). Bunu yapılandırılmış JSON'a dönüştür.
-
-Kurallar:
+RULES = """Kurallar:
 - Çıktı SADECE bir JSON dizisi olsun, başka hiçbir şey yazma.
 - Her MADDE için bir nesne: {"bolum": ..., "madde": ..., "baslik": ..., "metin": ...}
 - "bolum": maddenin ait olduğu bölüm başlığı (ör. "BİRİNCİ BÖLÜM - Amaç, Kapsam, Dayanak ve Tanımlar").
@@ -54,9 +52,20 @@ Kurallar:
   bölünmüş cümleleri birleştir. Fıkra "(1)" ve bent "a)" numaralandırmasını koru.
   Metni asla özetleme veya kısaltma, birebir aktar.
 - Hiçbir maddeyi atlama.
+"""
 
+PROMPT = """Aşağıda bir üniversite yönetmeliğinin PDF'inden çıkarılmış ham metin var.
+PDF çıkarımı bazı kelimeleri bitişik yazmış (ör. "Dayanakve" -> "Dayanak ve"). Bunu yapılandırılmış JSON'a dönüştür.
+
+""" + RULES + """
 Ham metin:
 """
+
+# a scan has no text to extract: the model reads the attached PDF's pages
+SCAN_PROMPT = """Ekteki PDF taranmış bir üniversite yönetmeliği/yönergesi (metin katmanı yok).
+Sayfaları oku ve metni yapılandırılmış JSON'a dönüştür; okuyamadığın bir yeri tahmin etme, olduğu gibi bırak.
+
+""" + RULES
 
 
 BROWSER_UA = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
@@ -102,11 +111,14 @@ def restructure(raw_text, stem):
     """
     if len(raw_text.strip()) < 200:
         print(f"FAILED {stem}: only {len(raw_text.strip())} chars extracted — "
-              f"scanned PDF with no text layer? Try --html with a mevzuat.gov.tr URL.")
+              f"not the document's text?")
         return
 
     print(f"Extracted {len(raw_text)} chars, sending to {settings.PARSER_MODEL}...")
-    articles = call_llm(raw_text)
+    write_articles(call_llm(raw_text), stem)
+
+
+def write_articles(articles, stem):
     print(f"LLM returned {len(articles)} articles.")
     if not articles:
         print(f"FAILED {stem}: no MADDE structure found — announcement page or "
@@ -122,7 +134,12 @@ def restructure(raw_text, stem):
 
 
 def parse_pdf(pdf_path):
-    restructure(extract_raw_text(pdf_path), pdf_path.stem)
+    raw_text = extract_raw_text(pdf_path)
+    if len(raw_text.strip()) < 200:
+        print(f"{pdf_path.stem}: no text layer, sending the PDF itself to {settings.PARSER_MODEL}...")
+        write_articles(json_array(SCAN_PROMPT, timeout=900, pdf=pdf_path), pdf_path.stem)
+        return
+    restructure(raw_text, pdf_path.stem)
 
 
 def main():

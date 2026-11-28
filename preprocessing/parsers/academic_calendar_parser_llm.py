@@ -37,10 +37,7 @@ MONTHS_TR = [
 ]
 WEEKDAYS_TR = ["Pazartesi", "Salı", "Çarşamba", "Perşembe", "Cuma", "Cumartesi", "Pazar"]
 
-PROMPT = """Aşağıda bir üniversitenin akademik takvim PDF'inden çıkarılmış ham metin var.
-Bunu yapılandırılmış JSON'a dönüştür.
-
-Kurallar:
+RULES = """Kurallar:
 - Çıktı SADECE bir JSON dizisi olsun, başka hiçbir şey yazma.
 - Her takvim olayı için bir nesne: {"term": ..., "start_date": ..., "end_date": ..., "description": ...}
 - "term": olayın ait olduğu yarıyıl başlığı (ör. "2024-2025 Güz Yarıyılı", "2024-2025 Bahar Yarıyılı").
@@ -50,9 +47,20 @@ Kurallar:
 - "description": olayın tam açıklaması. Satır sonlarına bölünmüş cümleleri birleştir.
   Türkçe karakterleri ve kısaltmaların büyük/küçük harflerini (EABD, YDYO, ÖİDB, ÖBS, LUBES vb.) koru.
 - Hiçbir olayı atlama.
+"""
 
+PROMPT = """Aşağıda bir üniversitenin akademik takvim PDF'inden çıkarılmış ham metin var.
+Bunu yapılandırılmış JSON'a dönüştür.
+
+""" + RULES + """
 Ham metin:
 """
+
+# a scan has no text to extract: the model reads the attached PDF's pages
+SCAN_PROMPT = """Ekteki PDF taranmış bir akademik takvim (metin katmanı yok).
+Sayfaları oku ve JSON'a dönüştür; okuyamadığın bir tarihi tahmin etme, start_date null bırak.
+
+""" + RULES
 
 
 def extract_raw_text(pdf_path):
@@ -62,6 +70,15 @@ def extract_raw_text(pdf_path):
 
 def call_llm(raw_text):
     return json_array(PROMPT + raw_text, timeout=300)
+
+
+def parse_events(pdf_path):
+    raw_text = extract_raw_text(pdf_path)
+    if len(raw_text.strip()) >= 200:
+        print(f"Extracted {len(raw_text)} chars, sending to {settings.PARSER_MODEL}...")
+        return call_llm(raw_text)
+    print(f"{pdf_path.stem}: no text layer, sending the PDF itself to {settings.PARSER_MODEL}...")
+    return json_array(SCAN_PROMPT, timeout=900, pdf=pdf_path)
 
 
 def format_date_tr(iso_date):
@@ -92,10 +109,10 @@ def main():
     output_json = OUTPUT_DIR / f"{pdf_path.stem}.json"
     output_txt = OUTPUT_DIR / f"{pdf_path.stem}.txt"
 
-    raw_text = extract_raw_text(pdf_path)
-    print(f"Extracted {len(raw_text)} chars, sending to {settings.PARSER_MODEL}...")
-    events = call_llm(raw_text)
+    events = parse_events(pdf_path)
     print(f"LLM returned {len(events)} events.")
+    if not events:  # an empty calendar would replace the year's events
+        sys.exit(f"FAILED {pdf_path.stem}: no events, nothing written; the old calendar stays")
 
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
     output_json.write_text(json.dumps(events, ensure_ascii=False, indent=2), encoding="utf-8")
