@@ -1,6 +1,10 @@
 import asyncio
 import hashlib
+import json
+import os
 import re
+import shutil
+import subprocess
 import sys
 import time
 import uuid
@@ -604,6 +608,221 @@ async def admin_questions(days: float = 7, auth_token: str = Cookie(None)):
     """Signed-in users' questions, newest first."""
     _require_admin(auth_token)
     return {"days": days, "questions": storage.recent_questions(days)}
+
+
+# the judge suites' results (tests/evaluators/llm_judge.record_case), one
+# file per run, named by its start time; a case run again from the review
+# page lands in <run>.attempts.jsonl beside it, no run of its own
+EVAL_RUNS = settings.ROOT / "data" / "eval_results" / "runs"
+_RUN_NAME = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}")
+# Ali's own verdict on a judged message, one line per click: "confirm" the
+# judge was right, "deny" it was wrong (a pass included), with a note
+EVAL_REVIEWS = settings.ROOT / "data" / "eval_results" / "reviews.jsonl"
+_RERUNS = {}  # (run, suite, category, description) -> the pytest process
+_SUITE_FILES = {"single": "tests/test_llm_judge.py", "conversation": "tests/test_conversations.py"}
+
+
+def _run_cases(path) -> list:
+    if not path.is_file():
+        return []
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line]
+
+
+def _run_path(run):
+    """The run's file; 404 for a name that isn't a run's, before any file access."""
+    path = EVAL_RUNS / f"{run}.jsonl"
+    if not _RUN_NAME.fullmatch(run) or not path.is_file():
+        raise HTTPException(404)
+    return path
+
+
+def _attempts(run) -> list:
+    return _run_cases(EVAL_RUNS / f"{run}.attempts.jsonl")
+
+
+def _case_key(case):
+    return (case.get("suite") or "single", case.get("category"), case.get("description"))
+
+
+def _find_case(run, session_id):
+    """A case of the run, or one of its attempts, by its session."""
+    return next((case for case in _run_cases(_run_path(run)) + _attempts(run)
+                 if case.get("session_id") == session_id), None)
+
+
+def _case_id(key) -> str:
+    return "|".join("" if part is None else str(part) for part in key)
+
+
+def _live(run, key) -> list:
+    """The steps of the case's latest run again, as its test reports them
+    (tests/evaluators/llm_judge.progress): the review page shows them live."""
+    case_id = _case_id(key)
+    events = [e for e in _run_cases(EVAL_RUNS / f"{run}.live.jsonl") if e.get("case") == case_id]
+    starts = [i for i, event in enumerate(events) if event.get("step") == "started"]
+    return events[starts[-1]:] if starts else []
+
+
+def _running(run, key) -> bool:
+    job = _RERUNS.get((run, *key))
+    return job is not None and job.poll() is None
+
+
+def _can_rerun() -> bool:
+    """Only where the suites and their judge are: Ali's machine, not the
+    image (tests/ stays out of it)."""
+    return (settings.ROOT / "tests").is_dir() and (
+        settings.JUDGE_BACKEND != "claude-cli" or shutil.which("claude") is not None)
+
+
+def _reviews(run=None) -> dict:
+    """The latest verdict per message, (run, session_id, turn) -> entry;
+    one taken back (verdict None) is gone."""
+    latest = {}
+    if EVAL_REVIEWS.is_file():
+        for line in EVAL_REVIEWS.read_text(encoding="utf-8").splitlines():
+            entry = json.loads(line) if line else None
+            if entry and (run is None or entry["run"] == run):
+                latest[(entry["run"], entry["session_id"], entry["turn"])] = entry
+    return {key: entry for key, entry in latest.items() if entry.get("verdict")}
+
+
+def _with_reviews(run, case, reviews):
+    for number, turn in enumerate(case.get("turns", [])):
+        entry = reviews.get((run, case.get("session_id"), number))
+        if entry:
+            turn["review"] = {key: entry[key] for key in ("verdict", "note", "at")}
+    return case
+
+
+@app.get("/admin/evals")
+async def admin_evals(auth_token: str = Cookie(None)):
+    """Judge runs for /review.html, newest first, with how many messages failed."""
+    _require_admin(auth_token)
+    runs = []
+    for path in sorted(EVAL_RUNS.glob("*.jsonl"), reverse=True):
+        if not _RUN_NAME.fullmatch(path.stem):
+            continue
+        cases = _run_cases(path)
+        turns = [turn for case in cases for turn in case.get("turns", [])]
+        runs.append({"run": path.stem, "cases": len(cases), "turns": len(turns),
+                     "failed": sum(not turn.get("passed") for turn in turns)})
+    return {"runs": runs, "can_rerun": _can_rerun()}
+
+
+@app.get("/admin/evals/{run}")
+async def admin_eval_run(run: str, auth_token: str = Cookie(None)):
+    """One run: every case with its questions, answers, sources, verdicts,
+    and the attempts it was run again in."""
+    _require_admin(auth_token)
+    cases = _run_cases(_run_path(run))
+    reviews = _reviews(run)
+    attempts = [_with_reviews(run, attempt, reviews) for attempt in _attempts(run)]
+    for case in cases:
+        _with_reviews(run, case, reviews)
+        key = _case_key(case)
+        case["attempts"] = [attempt for attempt in attempts if _case_key(attempt) == key]
+        case["running"] = _running(run, key)
+        if case["running"]:
+            case["live"] = _live(run, key)
+    return {"run": run, "cases": cases}
+
+
+class EvalReview(BaseModel):
+    session_id: str
+    turn: int  # 0-based, as the run file lists them
+    verdict: str | None = None  # "confirm", "deny", or None to take it back
+    note: str = ""
+
+
+@app.post("/admin/evals/{run}/reviews")
+async def admin_eval_review(run: str, body: EvalReview, auth_token: str = Cookie(None)):
+    _require_admin(auth_token)
+    if body.verdict not in (None, "confirm", "deny") or len(body.note) > 2000:
+        raise HTTPException(422)
+    case = _find_case(run, body.session_id)
+    if case is None or not 0 <= body.turn < len(case.get("turns", [])):
+        raise HTTPException(404)
+    EVAL_REVIEWS.parent.mkdir(parents=True, exist_ok=True)
+    with EVAL_REVIEWS.open("a", encoding="utf-8") as f:
+        f.write(json.dumps({"run": run, "session_id": body.session_id, "turn": body.turn,
+                            "verdict": body.verdict, "note": body.note.strip(),
+                            "at": time.strftime("%Y-%m-%dT%H:%M:%S")}, ensure_ascii=False) + "\n")
+    return {"ok": True}
+
+
+@app.get("/admin/eval-reviews")
+async def admin_eval_reviews(verdict: str = None, auth_token: str = Cookie(None)):
+    """Every reviewed message across runs, newest first, with what the judge
+    saw: the denials, gone over later, say where the judge or a case is off."""
+    _require_admin(auth_token)
+    found = []
+    for (run, session_id, number), entry in _reviews().items():
+        if verdict and entry["verdict"] != verdict:
+            continue
+        try:
+            case = _find_case(run, session_id)
+        except HTTPException:  # the run's file is gone
+            continue
+        if case is None or number >= len(case.get("turns", [])):
+            continue
+        turn = case["turns"][number]
+        found.append({"run": run, "session_id": session_id, "turn": number,
+                      "category": case.get("category"), "description": case.get("description"),
+                      **{key: turn.get(key) for key in ("query", "response", "expected",
+                                                        "reasoning", "passed")},
+                      "verdict": entry["verdict"], "note": entry.get("note", ""),
+                      "at": entry["at"]})
+    return {"reviews": sorted(found, key=lambda item: item["at"], reverse=True)}
+
+
+@app.get("/admin/evals/{run}/live")
+async def admin_eval_live(run: str, session_id: str, auth_token: str = Cookie(None)):
+    """A case run again, while it runs: its steps so far, answers streaming
+    in as pieces. Polled twice a second, so not the whole run."""
+    _require_admin(auth_token)
+    case = next((c for c in _run_cases(_run_path(run)) if c.get("session_id") == session_id), None)
+    if case is None:
+        raise HTTPException(404)
+    key = _case_key(case)
+    return {"running": _running(run, key), "live": _live(run, key)}
+
+
+class EvalRerun(BaseModel):
+    session_id: str
+
+
+@app.post("/admin/evals/{run}/rerun")
+async def admin_eval_rerun(run: str, body: EvalRerun, auth_token: str = Cookie(None)):
+    """Run one case of a run again, in the background: its suite, narrowed
+    to it (EVAL_ONLY_CASE), judged as in a full run, written beside the run
+    as an attempt. A single run passes or fails by chance now and then;
+    attempts side by side tell a real failure from a fluke."""
+    _require_admin(auth_token)
+    if not _can_rerun():
+        raise HTTPException(501)
+    case = next((c for c in _run_cases(_run_path(run)) if c.get("session_id") == body.session_id),
+                None)
+    if case is None or _case_key(case)[0] not in _SUITE_FILES:
+        raise HTTPException(404)
+    key = _case_key(case)
+    if _running(run, key):
+        raise HTTPException(409)
+    suite, category, description = key
+    live = EVAL_RUNS / f"{run}.live.jsonl"
+    with live.open("a", encoding="utf-8") as f:
+        f.write(json.dumps({"case": _case_id(key), "step": "started",
+                            "at": time.strftime("%Y-%m-%dT%H:%M:%S")}, ensure_ascii=False) + "\n")
+    env = {**os.environ,
+           "EVAL_ONLY_CASE": json.dumps({"suite": suite, "category": category,
+                                         "description": description}, ensure_ascii=False),
+           "EVAL_RUN_FILE": str(EVAL_RUNS / f"{run}.attempts.jsonl"),
+           "EVAL_PROGRESS_FILE": str(live), "EVAL_PROGRESS_CASE": _case_id(key)}
+    log = (EVAL_RUNS / f"{run}.reruns.log").open("a", encoding="utf-8")
+    _RERUNS[(run, *key)] = subprocess.Popen(
+        [sys.executable, "-m", "pytest", "-m", "integration", "-q", _SUITE_FILES[suite]],
+        cwd=settings.ROOT, env=env, stdout=log, stderr=subprocess.STDOUT)
+    return {"started": True}
 
 
 @app.get("/admin/usage/detail")

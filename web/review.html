@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<!-- the page's own labels are English: lang="tr" uppercased "Cited" as "CİTED" -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>İyteBot · Eval review</title>
+  <link rel="icon" href="logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+  <style>
+    /* the chat's own look (style.css); only what the chat has no need for.
+     * Verdict colors pass 4.5:1 on the page in either theme */
+    :root { --pass: #15803d; --fail: #b91c1c; }
+    html[data-theme="dark"] { --pass: #4ade80; --fail: #f87171; }
+    /* the sidebar's title and the page header share one row height, so
+     * "Eval review" and "İyteBot" line up; the chat's sidebar keeps 4rem
+     * on top for its fixed menu button, which this page doesn't have */
+    #sidebar { padding-top: 0; }
+    .chat header { height: 57px; }
+    #chats-header { height: 56px; margin: 0; display: flex; align-items: center; }
+    #run-select {
+      width: 100%;
+      font: inherit;
+      font-size: 0.85rem;
+      color: var(--text);
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 0.45rem 0.5rem;
+    }
+    #filters { display: flex; gap: 0.3rem; padding: 0 0.25rem; }
+    #filters button {
+      font-size: 0.78rem;
+      color: var(--muted);
+      background: none;
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 0.2rem 0.7rem;
+    }
+    #filters button.active { color: var(--bg); background: var(--text); border-color: var(--text); }
+    .conversation-item .status {
+      flex-shrink: 0;
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      margin-right: 0.25rem;
+    }
+    .status.pass { background: var(--pass); }
+    .status.fail { background: var(--fail); }
+    #run-summary { margin-left: auto; font-size: 0.8rem; color: var(--muted); }
+    .case-header {
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+      color: var(--muted);
+      font-size: 0.82rem;
+    }
+    .case-header .rerun, .attempts .attempt {
+      font-size: 0.78rem;
+      color: var(--text);
+      background: none;
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 0.2rem 0.7rem;
+    }
+    .case-header .rerun:disabled { color: var(--muted); cursor: default; }
+    .attempts { display: flex; flex-wrap: wrap; gap: 0.35rem; }
+    .attempts .attempt.pass { color: var(--pass); }
+    .attempts .attempt.fail { color: var(--fail); }
+    .attempts .attempt.active { background: var(--surface-2); border-color: currentColor; font-weight: 600; }
+    .attempts .attempt.live { color: var(--text); }
+    .attempts .elapsed { font-variant-numeric: tabular-nums; }
+    .verdict.judging { color: var(--muted); font-weight: 500; }
+    .verdict {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+      width: auto !important;
+      padding: 0 0.6rem;
+      font-size: 0.78rem;
+      font-weight: 600;
+    }
+    .verdict.pass { color: var(--pass) !important; }
+    .verdict.fail { color: var(--fail) !important; }
+    .verdict-details {
+      display: grid;
+      gap: 0.7rem;
+      font-size: 0.85rem;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 0.8rem 1rem;
+    }
+    .verdict-details h3 {
+      font-size: 0.68rem;
+      font-weight: 600;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      margin: 0 0 0.25rem;
+    }
+    .verdict-details p, .verdict-details pre {
+      margin: 0;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      font-family: inherit;
+    }
+    .verdict-details pre { font-size: 0.8rem; color: var(--muted); }
+    /* Ali's verdict on the judge's, in the judge's panel: muted until chosen */
+    .note { display: grid; gap: 0.4rem; justify-items: start; }
+    .note .choices { display: flex; gap: 0.4rem; }
+    .note .review-button.active { background: var(--surface-2); font-weight: 600; }
+    .note .review-button.confirm.active { color: var(--pass); border-color: var(--pass); }
+    .note .review-button.deny.active { color: var(--fail); border-color: var(--fail); }
+    .note textarea {
+      width: 100%;
+      font: inherit;
+      font-size: 0.85rem;
+      color: var(--text);
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 0.45rem 0.6rem;
+      resize: vertical;
+    }
+    .note .review-button {
+      height: 28px;
+      padding: 0 0.6rem;
+      font-size: 0.78rem;
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      background: none;
+      color: var(--text);
+    }
+    .note .saved { font-size: 0.78rem; color: var(--muted); }
+    .conversation-item .tag { flex-shrink: 0; font-size: 0.7rem; color: var(--muted); }
+  </style>
+</head>
+<body>
+  <aside id="sidebar">
+    <h2 id="chats-header">Eval review</h2>
+    <select id="run-select" aria-label="Run"></select>
+    <div id="filters">
+      <button type="button" data-filter="all" class="active">All</button>
+      <button type="button" data-filter="failed">Failed</button>
+      <button type="button" data-filter="denied">Denied</button>
+    </div>
+    <nav id="conversation-list"></nav>
+  </aside>
+
+  <div class="chat">
+    <header>
+      <h1><span class="logo" aria-hidden="true"></span>İyteBot</h1>
+      <span id="run-summary"></span>
+    </header>
+    <main id="messages">
+      <div id="empty-state"><p id="status">Loading…</p></div>
+    </main>
+  </div>
+
+  <script src="render.js"></script>
+  <script src="review.js"></script>
+</body>
+</html>
