@@ -1,0 +1,19 @@
+[
+  {
+    "description": "Yemekhane, araya konu dışı bir soru, sonra konuya dönüş",
+    "turns": [
+      {
+        "query": "yemekhane kartıma nasıl para yüklerim",
+        "expected": "Para yükleme yollarını anlatır: kampüsteki para yükleme cihazları (Merkezi Kafeterya ve Yabancı Diller binası) ve/veya yemekhane sistemi web sayfası; kaynak işaretiyle SKS sayfasına atıfta bulunur."
+      },
+      {
+        "query": "bugün hava nasıl",
+        "expected": "Üniversiteyle ilgili olmadığı için yardımcı olamayacağını söyler (konu dışı); hava durumu uydurmaz."
+      },
+      {
+        "query": "kimliğim yanımda yok, yemekhaneye girebilir miyim",
+        "expected": "Karekod/QR kod ile kartsız girişin mümkün olduğunu, Yemekhane Kontrol Sistemi üzerinden karekod oluşturulacağını söyler. Araya giren konu dışı soru yüzünden reddetmez."
+      }
+    ]
+  }
+]

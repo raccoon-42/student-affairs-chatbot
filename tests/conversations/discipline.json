@@ -1,0 +1,19 @@
+[
+  {
+    "description": "Disiplin: kopyanın cezası, itiraz, süresi",
+    "turns": [
+      {
+        "query": "sınavda kopya çekersem ne olur",
+        "expected": "2547 sayılı Kanun'un 54. maddesine göre sınavda kopya çekmenin (veya çektirmenin) yükseköğretim kurumundan bir yarıyıl uzaklaştırma cezası gerektirdiğini söyler; kopyaya teşebbüsün kınama cezası olduğunu da söyleyebilir. Yürürlükten kaldırılmış disiplin yönetmeliğini geçerli gibi sunmaz."
+      },
+      {
+        "query": "bu cezaya itiraz edebilir miyim",
+        "expected": "Evet der: disiplin cezalarına karşı üniversite yönetim kuruluna itiraz edilebildiğini söyler; itiraz hakkı kullanılmadan da idari yargı yoluna başvurulabileceğini ekleyebilir."
+      },
+      {
+        "query": "kaç gün içinde",
+        "expected": "İtirazın on beş gün içinde yapılması gerektiğini söyler."
+      }
+    ]
+  }
+]

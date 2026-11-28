@@ -1,4 +1,5 @@
 import json
+import os
 import re
 from datetime import date, datetime
 from pathlib import Path
@@ -13,6 +14,37 @@ RUN_COSTS = {"cases": 0, "failed": 0, "judge": 0.0, "chatbot": 0.0}
 # that passes on rerun is otherwise gone, along with whether the answer or
 # the grade was wrong
 FAILURES = Path(settings.ROOT) / "data" / "eval_results" / "judge_failures.jsonl"
+# every judged case of one pytest run, passed or not, for the review page
+# (/review.html): both suites of a run land in the same file. "Run again"
+# there sets EVAL_RUN_FILE to the run's attempts file instead
+RUNS_DIR = Path(settings.ROOT) / "data" / "eval_results" / "runs"
+RUN_FILE = (Path(os.environ["EVAL_RUN_FILE"]) if os.environ.get("EVAL_RUN_FILE")
+            else RUNS_DIR / f"{datetime.now():%Y-%m-%dT%H-%M-%S}.jsonl")
+
+
+def progress(step: str, **fields: Any) -> None:
+    """One step of a case run again from the review page ("asking",
+    "answered", "judged"), which shows them live. A full run sets no
+    EVAL_PROGRESS_FILE: nothing written."""
+    path = os.environ.get("EVAL_PROGRESS_FILE")
+    if not path:
+        return
+    with open(path, "a", encoding="utf-8") as f:
+        f.write(json.dumps({"case": os.environ.get("EVAL_PROGRESS_CASE"), "step": step,
+                            "at": datetime.now().isoformat(timespec="seconds"), **fields},
+                           ensure_ascii=False) + "\n")
+
+
+def only_case(cases: List[Dict[str, Any]], suite: str) -> List[Dict[str, Any]]:
+    """The suite's cases, or with EVAL_ONLY_CASE (the review page's "Run
+    again") just that one: {"suite", "category", "description"}."""
+    wanted = os.environ.get("EVAL_ONLY_CASE")
+    if not wanted:
+        return cases
+    wanted = json.loads(wanted)
+    return [case for case in cases if wanted["suite"] == suite
+            and case.get("category") == wanted["category"]
+            and case.get("description") == wanted["description"]]
 
 JUDGE_PROMPT_TEMPLATE = """Sen bir akademik takvim asistanı chatbot'unun cevaplarını değerlendiren bir uzman değerlendiricisin.
 
@@ -92,6 +124,16 @@ class LLMJudge:
 
 def log_failure(entry: Dict[str, Any], path: Path = FAILURES) -> None:
     """Append one failed case as a JSON line, stamped with the time."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a", encoding="utf-8") as f:
+        f.write(json.dumps({"at": datetime.now().isoformat(timespec="seconds"), **entry},
+                           ensure_ascii=False) + "\n")
+
+
+def record_case(entry: Dict[str, Any], path: Path = None) -> None:
+    """One judged case (a question, or a whole conversation) with every
+    turn's question, answer, sources and verdict, for the review page."""
+    path = path or RUN_FILE
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a", encoding="utf-8") as f:
         f.write(json.dumps({"at": datetime.now().isoformat(timespec="seconds"), **entry},

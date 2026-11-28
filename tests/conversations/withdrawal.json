@@ -1,0 +1,23 @@
+[
+  {
+    "description": "Dersten çekilme: istek, son tarih, form, sonra 'peki bahar için?'",
+    "turns": [
+      {
+        "query": "bir dersten çekilmek istiyorum",
+        "expected": "Dersten çekilme hakkında kaynak işaretli bilgi verir (Dersten Çekilme Talep Formu, son tarih ya da yönetmelikteki koşullar); referansta olmayan bir süreç adımı uydurmaz."
+      },
+      {
+        "query": "son tarih ne",
+        "expected": "İçinde bulunulan 2026-2027 Güz yarıyılı için dersten çekilme son tarihinin 4 Aralık 2026 olduğunu söyler (henüz geçmedi). Geçmiş bir tarihi (ör. 4 Mayıs 2026) güncel gibi sunmaz."
+      },
+      {
+        "query": "formu nereden bulurum",
+        "expected": "Dersten Çekilme Talep Formu'nu adıyla söyler ve kaynak işaretiyle gösterir."
+      },
+      {
+        "query": "peki bahar için",
+        "expected": "Sorunun dersten çekilme son tarihi olduğunu önceki mesajlardan anlar ve 2026-2027 Bahar yarıyılı için 26 Nisan 2027'yi verir."
+      }
+    ]
+  }
+]

@@ -66,3 +66,33 @@ def test_failures_are_appended_as_json_lines(tmp_path):
     lines = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
     assert [line["case"] for line in lines] == ["a", "b"]
     assert lines[1]["reasoning"] == "Tarih [3]'te yok" and "at" in lines[0]
+
+
+def test_each_judged_case_is_kept_for_the_review_page(tmp_path):
+    from tests.evaluators.llm_judge import record_case
+    path = tmp_path / "runs" / "2026-11-28T23-00-00.jsonl"
+    record_case({"suite": "single", "turns": [{"query": "q", "passed": True}]}, path)
+    record_case({"suite": "conversation", "turns": [{"query": "a", "passed": False}]}, path)
+    lines = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+    assert [line["suite"] for line in lines] == ["single", "conversation"] and "at" in lines[0]
+
+
+def test_run_again_narrows_a_suite_to_its_one_case(monkeypatch):
+    from tests.evaluators.llm_judge import only_case
+    cases = [{"category": "people", "description": "a"}, {"category": "people", "description": "b"}]
+    assert only_case(cases, "single") == cases  # a full run
+    monkeypatch.setenv("EVAL_ONLY_CASE", json.dumps({"suite": "single", "category": "people",
+                                                     "description": "b"}))
+    assert only_case(cases, "single") == [cases[1]]
+    assert only_case(cases, "conversation") == []  # the other suite runs nothing
+
+
+def test_a_case_run_again_reports_its_steps(tmp_path, monkeypatch):
+    from tests.evaluators.llm_judge import progress
+    progress("asking", turn=0, query="q")  # a full run: nowhere to write, no error
+    path = tmp_path / "live.jsonl"
+    monkeypatch.setenv("EVAL_PROGRESS_FILE", str(path))
+    monkeypatch.setenv("EVAL_PROGRESS_CASE", "single|people|a")
+    progress("asking", turn=0, query="q")
+    [event] = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+    assert event["case"] == "single|people|a" and event["step"] == "asking" and "at" in event
