@@ -1,6 +1,7 @@
 """The retrieval eval's scoring, offline: label matching, hit@k at each
 collection's production top_k, and offline RRF."""
-from scripts.eval_retrieval import TOP_K, matches, precision_ceiling, repair_label, rrf, score
+from scripts.eval_retrieval import (TOP_K, compare_to_baseline, matches, precision_ceiling,
+                                    repair_label, rrf, score)
 
 
 def test_label_matches_text_and_metadata():
@@ -97,3 +98,14 @@ def test_the_precision_ceiling_is_what_the_labels_allow():
     case = {"relevant": [{"collection": "forms", "contains": ["Dersten Çekilme"]}]}
     chunks = {"forms": [("Dersten Çekilme Talep Formu", {}), ("başka form", {})]}
     assert precision_ceiling([case], chunks) == 0.5
+
+
+def test_a_fall_of_a_hundredth_in_hit_at_k_or_mrr_is_a_drop():
+    # about three of 341 cases; smaller moves are the run's noise
+    then = {"hit@1": 0.84, "hit@3": 0.99, "hit@k": 0.99, "rr": 0.90,
+            "precision@k": 0.33, "recall@k": 0.99}
+    baseline = {"date": "2026-11-29", "cases": 341, "production": {"both": then, "raw": then}}
+    now = {"both": {**then, "hit@k": 0.98, "hit@1": 0.70},  # hit@1 alone isn't watched
+           "raw": {**then, "rr": 0.895}}
+    assert compare_to_baseline(now, baseline) == [("both", "hit@k", 0.99, 0.98)]
+    assert compare_to_baseline({"both": {**then, "hit@k": 1.0}}, baseline) == []

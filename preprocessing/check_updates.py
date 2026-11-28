@@ -393,6 +393,20 @@ def check_eval_labels():
         print("[eval labels] some labels match no chunk, see above", file=sys.stderr)
 
 
+def check_retrieval(reindexed):
+    """After a corpus was re-indexed, production retrieval against the
+    baseline (tests/data/retrieval_eval/baseline.json, ADR-0030): a
+    re-parse moves the numbers without a code change. Where the dataset
+    is, like check_eval_labels."""
+    if not reindexed or not (settings.ROOT / "tests" / "data" / "retrieval_eval").is_dir():
+        return
+    print(f"\n=== retrieval eval (re-indexed: {', '.join(reindexed)}) ===")
+    try:
+        run_module("scripts.eval_retrieval", "--compare")
+    except subprocess.CalledProcessError:  # the corpus is indexed; retrieval needs a look
+        print("[retrieval eval] below the baseline or not run, see above", file=sys.stderr)
+
+
 SYNCS = {
     "faq": sync_faq,
     "takvim": sync_takvim,
@@ -424,7 +438,7 @@ def main():
         parser.error(f"unknown corpora {unknown}; choose from: {', '.join(SYNCS)}")
 
     state = load_state()
-    failed = []
+    failed, reindexed = [], []
     for name in args.corpora or SYNCS:
         print(f"\n=== {name} ===")
         try:
@@ -435,9 +449,11 @@ def main():
             continue
         if new is not None:
             record_state(name, new)
+            reindexed.append(name)
 
     if not args.dry_run:
         check_eval_labels()
+        check_retrieval(reindexed)
     if failed:
         sys.exit(f"\nfailed: {', '.join(failed)} — state kept, will retry next run")
 
