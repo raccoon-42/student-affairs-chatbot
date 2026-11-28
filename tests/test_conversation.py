@@ -230,6 +230,36 @@ def test_everyone_holding_a_name_from_the_question_is_listed_for_the_model():
     assert "kişi:" not in llm.calls[0][1][-1]["content"]  # no name, no note
 
 
+class TopicRetriever(FakeRetriever):
+    """The deadline chunk for a date question, only the form for the rest."""
+    deadline = {"text": "Dersten çekilme için son gün 4 Aralık 2026 Cuma", "score": 1.0,
+                "metadata": {}}
+    form = {"text": "Dersten Çekilme Talep Formu | dersten çekilmek isteyen öğrenci doldurur",
+            "score": 1.0, "metadata": {"document_title": "Dersten Çekilme Talep Formu"}}
+    noise = {"text": "Yaz okulu kayıtları 12-13 Temmuz 2027", "score": 1.0, "metadata": {}}
+
+    def retrieve_all(self, query, audience=None, also=()):
+        if "son tarih" in query:
+            return {"calendar": [self.deadline, self.noise]}
+        return {"forms": [self.form]}
+
+
+def test_a_follow_up_keeps_the_chunks_the_previous_answer_cited():
+    # "formu nereden bulurum" after "son tarih ne": the search brought the
+    # form only, the model repeated the date from its earlier answer and put
+    # it under the form's marker
+    llm = FakeLLM(reply="Son gün 4 Aralık 2026 [1].")
+    conversation = Conversation(llm, TopicRetriever(), model="test-model")
+    conversation.respond("dersten çekilme son tarih ne")
+    llm.reply = "Form: Dersten Çekilme Talep Formu [1]."
+    conversation.respond("formu nereden bulurum")
+
+    context = llm.calls[-1][1][-1]["content"]
+    assert "4 Aralık 2026" in context  # cited last turn: still citable
+    assert "Yaz okulu" not in context  # not cited: not carried
+    assert any("4 Aralık" in source["label"] for source in conversation.last_sources)
+
+
 def test_a_refused_question_has_no_turn():
     conversation = Conversation(FakeLLM(), FakeRetriever(), model="test-model",
                                 gate=RecordingGate(refuse=["hava nasıl"]))
