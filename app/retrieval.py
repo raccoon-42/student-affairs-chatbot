@@ -177,6 +177,19 @@ class Hit:
 TIE_MARGIN = 10
 
 
+def qdrant_client(url=None, **kwargs):
+    """A client that keeps its connections open. qdrant-client turns
+    keep-alive off for localhost, so on this machine every request opened
+    a new connection, and under parallel load Docker Desktop dropped some:
+    4 and 8 of 3000 requests ("Bad file descriptor", timeouts), 0 and 0
+    kept alive, 2.5x faster. On the compose network (host "qdrant") it was
+    on already."""
+    import httpx  # qdrant-client's own HTTP client
+    from qdrant_client import QdrantClient
+    return QdrantClient(url or settings.QDRANT_URL, api_key=settings.QDRANT_API_KEY,
+                        limits=httpx.Limits(max_keepalive_connections=32), **kwargs)
+
+
 class QdrantVectorStore:
     def __init__(self, url=None, client=None, embedding_model=None):
         self._url = url or settings.QDRANT_URL
@@ -192,8 +205,7 @@ class QdrantVectorStore:
                lexical: Optional[str] = None,
                rrf_k: Optional[int] = None, also=()) -> List[Hit]:
         if self._client is None:
-            from qdrant_client import QdrantClient
-            self._client = QdrantClient(self._url, api_key=settings.QDRANT_API_KEY)
+            self._client = qdrant_client(self._url)
 
         from qdrant_client.http.models import (Filter, FieldCondition, MatchAny, MatchValue,
                                                Prefetch, Rrf, RrfQuery, TextQuery)
@@ -252,8 +264,7 @@ class QdrantVectorStore:
         search()'s fused scores these compare across collections: all are
         embedded by one model. None when the collection doesn't exist."""
         if self._client is None:
-            from qdrant_client import QdrantClient
-            self._client = QdrantClient(self._url, api_key=settings.QDRANT_API_KEY)
+            self._client = qdrant_client(self._url)
         from qdrant_client.http.models import QueryRequest
 
         if not self._read(self._client.collection_exists, collection):
@@ -314,11 +325,12 @@ class QdrantVectorStore:
     @staticmethod
     def _read(request, *args, **kwargs):
         """One Qdrant read, sent again on a transport error. Under parallel
-        load qdrant-client loses about 1 in 600 requests ("Bad file
-        descriptor", timeouts) while the server itself is fine: 16 of 10,000
-        searches in a stress test, on client 1.18 and 1.20 alike. A message
-        runs nine searches at once and one failure fails the message, so
-        each read gets two more tries; reads are safe to repeat."""
+        load qdrant-client lost about 1 in 600 requests ("Bad file
+        descriptor", timeouts) while the server itself was fine: 16 of
+        10,000 searches in a stress test. That was keep-alive off on
+        localhost (see qdrant_client); a message runs nine searches at once
+        and one failure fails the message, so each read keeps two more
+        tries; reads are safe to repeat."""
         from qdrant_client.http.exceptions import ResponseHandlingException
 
         for attempt in range(3):

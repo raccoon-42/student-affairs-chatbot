@@ -250,10 +250,12 @@ def run(cases, make_client, embedder):
     def strip(ranking):
         return [(text, metadata) for _, text, metadata in ranking]
 
+    # one store for every case, as the API keeps one: a store per case ran
+    # its embedding-model check again for each case, nine reads more each
+    store = QdrantVectorStore(client=client)
     records = []
     for case in cases:
-        retriever = Retriever(QdrantVectorStore(client=client), embedder,
-                              today=lambda d=case["as_of"]: d)
+        retriever = Retriever(store, embedder, today=lambda d=case["as_of"]: d)
         names = {p["collection"] for p in case["relevant"]}
         texts = {"raw": case["query"], "rewritten": case.get("rewritten")}
         lab = {form: lab_rankings(text, names) for form, text in texts.items() if text}
@@ -360,16 +362,14 @@ def main():
                              "ones that still name one chunk (preprocessing.check_updates runs this)")
     args = parser.parse_args()
 
-    from qdrant_client import QdrantClient
-
     from app.embeddings import default_embedder
+    from app.retrieval import qdrant_client
 
     cases = load_cases(args.source)
     if not cases:
         sys.exit("no cases")
     def make_client():
-        return QdrantClient(settings.QDRANT_URL, api_key=settings.QDRANT_API_KEY,
-                            check_compatibility=False)
+        return qdrant_client(check_compatibility=False)
 
     chunks = collection_chunks(cases, make_client())
     stale = stale_labels(cases, chunks)
