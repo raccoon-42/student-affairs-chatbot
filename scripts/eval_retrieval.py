@@ -75,14 +75,38 @@ def score(case, rankings, sent=False):
     within_k = [r is not None and (sent or r < TOP_K[p["collection"]])
                 for p, r in zip(case["relevant"], ranks)]
     best = min(found) if found else None
+    # precision@k: the share of what each labelled collection puts in front
+    # of the model (its top_k, or all it sent) that one of the labels matches
+    kept = {name: rankings.get(name, []) if sent else rankings.get(name, [])[:TOP_K[name]]
+            for name in {p["collection"] for p in case["relevant"]}}
+    labelled = sum(any(matches(p, text, metadata) for p in case["relevant"] if p["collection"] == name)
+                   for name, ranking in kept.items() for text, metadata in ranking)
+    shown = sum(len(ranking) for ranking in kept.values())
     return {
         "best": best,
+        "precision@k": labelled / shown if shown else 0.0,
         "hit@1": best == 0,
         "hit@3": best is not None and best < 3,
         "hit@k": any(within_k),
         "recall@k": sum(within_k) / len(within_k),
         "rr": 1 / (best + 1) if best is not None else 0.0,
     }
+
+
+def precision_ceiling(cases, chunks):
+    """The highest mean precision@k the labels allow: a case with one
+    labelled chunk in a collection with top_k 10 can't go above 0.1."""
+    if not cases:
+        return 0.0
+    total = 0.0
+    for case in cases:
+        names = {p["collection"] for p in case["relevant"]}
+        labelled = sum(min(sum(any(matches(p, text, metadata) for p in case["relevant"]
+                                   if p["collection"] == name)
+                               for text, metadata in chunks[name]), TOP_K[name])
+                       for name in names)
+        total += labelled / sum(TOP_K[name] for name in names)
+    return total / len(cases)
 
 
 def rrf(rankings, k):
@@ -298,10 +322,10 @@ def summarize(records, system, form, subset=None):
         return None
     n = len(rows)
     return {"n": n, **{m: sum(row[m] for row in rows) / n
-                       for m in ("hit@1", "hit@3", "hit@k", "recall@k", "rr")}}
+                       for m in ("hit@1", "hit@3", "hit@k", "recall@k", "precision@k", "rr")}}
 
 
-def print_report(records, show_misses):
+def print_report(records, show_misses, ceiling=None):
     systems = list(records[0]["scores"]) if records else []
     print("\nhit@k = a relevant chunk within the collection's production top_k "
           "(what the model would see); MRR over the collection's ranking\n")
@@ -315,6 +339,22 @@ def print_report(records, show_misses):
             s = summarize(records, system, form)
             line += (f"| {'':<9}{s['n']:>3}  {s['hit@1']:.2f}  {s['hit@3']:.2f}  {s['hit@k']:.2f}  {s['rr']:.2f} "
                      if s else f"| {'':<36}")
+        print(line)
+
+    print("\nprecision@k = the share of each labelled collection's top_k that a label "
+          "matches (production: all it sent);\nrecall@k = the share of the case's labels "
+          "within the top_k. Only labelled chunks count as relevant"
+          + (f"; the labels allow P@k {ceiling:.2f} at most" if ceiling is not None else "")
+          + "\n")
+    header = f"{'system':<12}" + "".join(f"| {form:<9} n    P@k   R@k " for form in FORMS)
+    print(header)
+    print("-" * len(header))
+    for system in systems:
+        line = f"{system:<12}"
+        for form in FORMS:
+            s = summarize(records, system, form)
+            line += (f"| {'':<9}{s['n']:>3}   {s['precision@k']:.2f}  {s['recall@k']:.2f} "
+                     if s else f"| {'':<26}")
         print(line)
 
     def latest(r, form):
@@ -388,7 +428,7 @@ def main():
     finally:
         embedder.save()
     print(f"{len(cases)} cases, {embedder.misses} new embeddings")
-    print_report(records, args.misses)
+    print_report(records, args.misses, precision_ceiling(cases, chunks))
     if args.out:
         args.out.write_text(json.dumps([
             {"source": r["case"]["source"], "id": r["case"]["id"], "form": r["form"],

@@ -1,6 +1,6 @@
 """The retrieval eval's scoring, offline: label matching, hit@k at each
 collection's production top_k, and offline RRF."""
-from scripts.eval_retrieval import TOP_K, matches, repair_label, rrf, score
+from scripts.eval_retrieval import TOP_K, matches, precision_ceiling, repair_label, rrf, score
 
 
 def test_label_matches_text_and_metadata():
@@ -76,3 +76,24 @@ def test_a_cut_label_in_several_chunks_takes_its_chunks_title():
     assert repair_label(label, chunks) == {
         "collection": "people", "contains": ["yapay zeka alanında çalışan öğretim elemanları"],
         "metadata": {"document_title": "yapay zeka — çalışan öğretim üyeleri"}}
+
+
+def test_precision_is_the_share_of_the_top_k_a_label_matches():
+    # k is the collection's production top_k (forms: 2); what production
+    # sends counts whole, past top_k too
+    case = {"relevant": [{"collection": "forms", "contains": ["Dersten Çekilme"]}]}
+    ranking = [("Dersten Çekilme Talep Formu", {}), ("başka form", {}), ("Dersten Çekilme eki", {})]
+    assert score(case, {"forms": ranking})["precision@k"] == 0.5
+    assert score(case, {"forms": ranking}, sent=True)["precision@k"] == 2 / 3
+    assert score(case, {})["precision@k"] == 0.0  # nothing came back
+    two = {"relevant": [{"collection": "forms", "contains": ["Dersten Çekilme"]},
+                        {"collection": "sks", "contains": ["Kimya Topluluğu"]}]}
+    result = score(two, {"forms": ranking, "sks": [("Kimya Topluluğu", {}), ("Tarih", {})]})
+    assert result["precision@k"] == 2 / 4 and result["recall@k"] == 1.0
+
+
+def test_the_precision_ceiling_is_what_the_labels_allow():
+    # one labelled chunk among forms' top_k of 2: 0.5 at best
+    case = {"relevant": [{"collection": "forms", "contains": ["Dersten Çekilme"]}]}
+    chunks = {"forms": [("Dersten Çekilme Talep Formu", {}), ("başka form", {})]}
+    assert precision_ceiling([case], chunks) == 0.5
