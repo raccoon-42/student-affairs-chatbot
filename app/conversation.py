@@ -489,6 +489,7 @@ class Conversation:
         self._early = None
         self.last_debug = []
         self.last_turn_id = None
+        self.last_sources = []  # a refusal has none; the previous answer's aren't its
         self.last_usage = None  # refusals never reach the main call
         self.turn_usage = []
         search_query = query
@@ -553,6 +554,8 @@ class Conversation:
                 if named:
                     self._log_row("gate", "", f"overruled: names {named}", private=True)
                     answer = "ok"
+            if answer == "off_topic":
+                self._record_refusal(query, search_query)
             if answer != "ok":
                 return answer
         yield STAGE_SEARCHING
@@ -744,15 +747,28 @@ class Conversation:
             self._messages = [self._messages[0]] + self._messages[-(limit - 1):]
 
     def _record_turn(self, answer):
-        """Keep what this answer was made from, as many turns back as the
-        history goes: a dislike can come a few questions later."""
-        self.last_turn_id = uuid.uuid4().hex
-        self.turns[self.last_turn_id] = {
+        """Keep what this answer was made from."""
+        self._keep_turn({
             "query": self._pending_query, "search_query": self._pending_search_query,
             "response": answer, "raw_response": self.last_raw_answer,
             "reference": self.last_reference, "sources": self.last_sources,
             "debug": list(self.last_debug), "chat_model": self._pending_model,
-        }
+        })
+
+    def _record_refusal(self, query, search_query):
+        """An off-topic refusal is rated like an answer: a dislike on one is
+        a question the gate turned away, kept with the gate's log. Abuse
+        refusals aren't: the UI answers those with a dialog."""
+        self.last_answer = REFUSALS["off_topic"]
+        self._keep_turn({"query": query, "search_query": search_query,
+                         "response": self.last_answer, "refused": "off_topic",
+                         "debug": list(self.last_debug)})
+
+    def _keep_turn(self, entry):
+        """As many turns back as the history goes: a dislike can come a few
+        questions later."""
+        self.last_turn_id = uuid.uuid4().hex
+        self.turns[self.last_turn_id] = entry
         while len(self.turns) > self._max_exchanges:
             self.turns.popitem(last=False)
 

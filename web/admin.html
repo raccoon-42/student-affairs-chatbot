@@ -148,6 +148,7 @@
   <div id="ratings" hidden>
     <button data-rating="-1" class="active">Dislikes</button>
     <button data-rating="1">Likes</button>
+    <button data-rating="refused">Refused</button>
     <button data-rating="">All ratings</button>
   </div>
   <table id="usage" hidden>
@@ -243,7 +244,9 @@ async function fetchAdmin(path, params) {
 
 async function loadFeedback() {
   const params = new URLSearchParams({ days });
-  if (rating) params.set("rating", rating);
+  // "refused": the disliked refusals, questions the gate turned away
+  if (rating === "refused") params.set("refused", "true");
+  else if (rating) params.set("rating", rating);
   const data = await fetchAdmin("/admin/feedback", params);
   if (!data) return;
   if (!data.feedback.length) { status.textContent = "No ratings in this window."; return; }
@@ -254,7 +257,8 @@ async function loadFeedback() {
     const tr = document.createElement("tr");
     cell(tr, fmtWhen(row.created_at), "when");
     cell(tr, row.key, "key");
-    cell(tr, row.rating < 0 ? "Dislike" : "Like", row.rating < 0 ? "rating-down" : "rating-up");
+    cell(tr, (row.rating < 0 ? "Dislike" : "Like") + (row.refused ? " · refused" : ""),
+         row.rating < 0 ? "rating-down" : "rating-up");
     cell(tr, row.query, "text");
     cell(tr, clip(row.response, 220), "text");
     tr.className = "person";
@@ -298,6 +302,13 @@ async function toggleContext(tr, id) {
     return;
   }
   const { context } = row;
+  if (context.refused) { // the gate turned it away: no search, no model
+    block(box, "Question", row.query);
+    block(box, "Searched as", context.search_query);
+    block(box, "Refused by the gate", `${context.refused}\n${row.response}`);
+    block(box, "Log", (context.debug || []).join("\n"));
+    return;
+  }
   block(box, "Searched as", `${context.search_query}\n(model: ${context.chat_model})`);
   block(box, "Answer shown", row.response);
   if (context.raw_response && context.raw_response !== row.response) {

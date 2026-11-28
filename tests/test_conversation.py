@@ -260,12 +260,16 @@ def test_a_follow_up_keeps_the_chunks_the_previous_answer_cited():
     assert any("4 Aralık" in source["label"] for source in conversation.last_sources)
 
 
-def test_a_refused_question_has_no_turn():
+def test_a_refused_question_has_a_turn_of_its_own():
+    # rated like an answer: a dislike on a refusal is a question the gate
+    # turned away. It has no sources, the previous answer's aren't its
     conversation = Conversation(FakeLLM(), FakeRetriever(), model="test-model",
                                 gate=RecordingGate(refuse=["hava nasıl"]))
     conversation.respond("sınavlar ne zaman")
     conversation.respond("hava nasıl")
-    assert conversation.last_turn_id is None and len(conversation.turns) == 1
+    refusal = conversation.turns[conversation.last_turn_id]
+    assert len(conversation.turns) == 2 and refusal["refused"] == "off_topic"
+    assert refusal["query"] == "hava nasıl" and conversation.last_sources == []
 
 
 def test_stream_captures_usage_from_generator_return():

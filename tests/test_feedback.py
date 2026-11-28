@@ -57,6 +57,28 @@ def test_an_answer_is_rated_once_for_good(monkeypatch):
     assert [(r["rating"], r["has_context"]) for r in storage.list_feedback()] == [(1, False)]
 
 
+def test_a_refusal_can_be_disliked_and_shows_as_one(monkeypatch):
+    # an off-topic refusal had no thumbs: a question the gate wrongly
+    # turned away ("nuri furkan pala ne") reached no one. /chat/sources
+    # also gave the previous answer's sources after a refusal
+    from app.guardrails import REFUSALS, ScopeGate
+    client, answered = answer(monkeypatch)
+    rate(client, answered, -1)
+    monkeypatch.setattr(ScopeGate, "verdict", lambda self, query: "off_topic")
+    client.post("/chat/stream", json={"query": "selma tekir ne", "session_id": "s1"})
+    data = client.get("/chat/sources", params={"session_id": "s1"}).json()
+    assert data["sources"] == [] and data["answer"] == REFUSALS["off_topic"] and data["turn_id"]
+    assert rate(client, data["turn_id"], -1).status_code == 200
+
+    monkeypatch.setattr(settings, "ADMIN_EMAILS", {"ali@gmail.com"})
+    assert [r["refused"] for r in client.get("/admin/feedback").json()["feedback"]] == [True, False]
+    [row] = client.get("/admin/feedback", params={"refused": True}).json()["feedback"]
+    assert row["query"] == "selma tekir ne"
+    context = client.get(f"/admin/feedback/{row['id']}").json()["context"]
+    assert context["refused"] == "off_topic"
+    assert any("verdict off_topic" in line for line in context["debug"])
+
+
 def test_only_answers_still_in_the_cache_can_be_rated(monkeypatch):
     client, turn_id = answer(monkeypatch)
     assert rate(client, "f" * 32, -1).status_code == 410  # a made-up turn

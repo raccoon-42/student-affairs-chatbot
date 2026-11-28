@@ -319,7 +319,6 @@ async def auth_config(request: Request, auth_token: str = Cookie(None)):
     # duplicating the string; abuse_exempt lets a dev skip the client lock.
     user = auth.sessions.get(auth_token)
     return {"client_id": settings.GOOGLE_CLIENT_ID, "abuse_message": ABUSE_MESSAGE,
-            "off_topic_message": REFUSALS["off_topic"],
             "abuse_block_seconds": settings.ABUSE_BLOCK_MINUTES * 60,
             "abuse_exempt": _limit_key(request, user) in settings.ABUSE_EXEMPT,
             "stt": bool(settings.GROQ_API_KEY),
@@ -444,7 +443,8 @@ async def chat_sources(session_id: str, auth_token: str = Cookie(None)):
     _authorize_conversation(session_id, user)
     with _sessions_lock:
         cached = _sessions.get(("openrouter", session_id))
-    if cached and cached[0].last_sources:
+    # a refusal has no sources but a turn id: its thumbs need one
+    if cached and (cached[0].last_sources or cached[0].last_turn_id):
         # usage rides along: the UI fetches this after every answer, so the
         # token counter needs no extra request. So does the answer after the
         # citation check, which can differ from the streamed tokens
@@ -586,10 +586,12 @@ async def admin_usage(days: float = 7, kind: str = None, auth_token: str = Cooki
 
 
 @app.get("/admin/feedback")
-async def admin_feedback(days: float = 30, rating: int = None, auth_token: str = Cookie(None)):
-    """Rated answers, newest first; `rating` -1 for dislikes only."""
+async def admin_feedback(days: float = 30, rating: int = None, refused: bool = False,
+                         auth_token: str = Cookie(None)):
+    """Rated answers, newest first; `rating` -1 for dislikes only, `refused`
+    for the disliked refusals: questions the gate turned away."""
     _require_admin(auth_token)
-    return {"days": days, "feedback": storage.list_feedback(days, rating)}
+    return {"days": days, "feedback": storage.list_feedback(days, rating, refused)}
 
 
 @app.get("/admin/feedback/{feedback_id}")
