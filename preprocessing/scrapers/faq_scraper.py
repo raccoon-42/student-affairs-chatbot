@@ -12,27 +12,21 @@ import io
 import json
 import re
 import sys
+from urllib.parse import urljoin
 
 import requests
+from requests.utils import requote_uri
 
 from config import settings
 
+# the ÖİDB FAQ page links all three; the PDFs carry their date in the file
+# name ("...-13.04.2025.pdf"), so a new version is a new URL, read from the
+# page each run. `link`: the link's text, casefolded
+FAQ_PAGE = "https://ogrenciisleri.iyte.edu.tr/sss/"
 SOURCES = [
-    {
-        "audience": "hazirlik",
-        "format": "html",
-        "url": "https://ydyo.iyte.edu.tr/egitim/ydyo-sorular/",
-    },
-    {
-        "audience": "lisans",
-        "format": "pdf",
-        "url": "https://ogrenciisleri.iyte.edu.tr/wp-content/uploads/sites/99/2025/05/S%C4%B1k%C3%A7a-Sorulan-Sorular-Lisans-13.04.2025.pdf",
-    },
-    {
-        "audience": "lisansustu",
-        "format": "pdf",
-        "url": "https://ogrenciisleri.iyte.edu.tr/wp-content/uploads/sites/99/2025/05/Lisans%C3%BCst%C3%BC-S%C4%B1k%C3%A7a-Sorulan-Sorular-16.05.2025.pdf",
-    },
+    {"audience": "hazirlik", "format": "html", "link": r"hazırlık"},
+    {"audience": "lisans", "format": "pdf", "link": r"^lisans\b.*sorular"},  # not lisansüstü
+    {"audience": "lisansustu", "format": "pdf", "link": r"^lisansüstü\b.*sorular"},
 ]
 
 OUTPUT_PATH = settings.ROOT / "preprocessing" / "data" / "processed" / "faq" / "faq.json"
@@ -105,6 +99,25 @@ def _get(url):
             print(f"retrying {url}...")
 
 
+def source_urls(html):
+    """{audience: url} from the FAQ page; exits when a source has no link,
+    or two: the page changed, and the old FAQ stays."""
+    from bs4 import BeautifulSoup
+
+    soup = BeautifulSoup(html, "html.parser")
+    links = [(" ".join(a.get_text(" ").split()).casefold(), a["href"])
+             for a in (soup.find("main") or soup).find_all("a", href=True)]
+    urls = {}
+    for source in SOURCES:
+        found = {requote_uri(urljoin(FAQ_PAGE, href)) for text, href in links
+                 if re.search(source["link"], text)}
+        if len(found) != 1:
+            sys.exit(f"FAILED {FAQ_PAGE}: {len(found)} links for {source['audience']} "
+                     f"(the page changed); nothing written, the old FAQ stays")
+        urls[source["audience"]] = found.pop()
+    return urls
+
+
 def fetch_pdf_lines(url):
     import pdfplumber
 
@@ -127,13 +140,15 @@ def fetch_html_lines(url):
 
 def main():
     all_faqs = []
+    urls = source_urls(_get(FAQ_PAGE).text)
     for source in SOURCES:
+        url = urls[source["audience"]]
         fetch = fetch_pdf_lines if source["format"] == "pdf" else fetch_html_lines
-        lines = fetch(source["url"])
-        faqs = parse_faq_lines(lines, source["audience"], source["url"])
+        lines = fetch(url)
+        faqs = parse_faq_lines(lines, source["audience"], url)
         print(f"{source['audience']}: {len(faqs)} Q&A pairs")
         if not faqs:  # a scan or a new layout: writing would drop the audience's FAQ
-            sys.exit(f"FAILED {source['url']}: no Q&A pairs (a scanned PDF, or the layout "
+            sys.exit(f"FAILED {url}: no Q&A pairs (a scanned PDF, or the layout "
                      f"changed); nothing written, the old FAQ stays")
         all_faqs.extend(faqs)
 
