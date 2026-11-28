@@ -1,100 +1,83 @@
-# Deploying İyteBot on a DigitalOcean droplet
+# Deploying İyteBot
 
-One droplet runs the whole compose stack (api + qdrant + daily corpus
-check) behind host nginx with Let's Encrypt TLS.
+The bot runs beside the offices' sites on the `pafta` server (Ubuntu 24.04,
+2 vCPU, 3 GB): its own compose project in `/srv/iytebot`, behind the Caddy
+of `/srv/pafta`.
 
-## 1. Droplet
-
-- Ubuntu 24.04 LTS, Basic / Regular, **2 GB RAM / 1 vCPU / 50 GB disk**
-  (~$12/mo). 1 GB is not enough: the image build pulls torch and needs
-  the headroom. Region: Frankfurt (closest to TR).
-- Add your SSH key at creation.
-
-```bash
-ssh root@<droplet-ip>
-
-# basics + firewall
-apt update && apt upgrade -y
-ufw allow OpenSSH && ufw allow 80 && ufw allow 443 && ufw enable
-
-# docker (official convenience script installs compose v2 too)
-curl -fsSL https://get.docker.com | sh
+```
+Mac ──ship.sh──> image ──> /srv/iytebot (api, qdrant, check-updates)
+                                  ▲ network "iytebot"
+internet ──443──> Caddy (/srv/pafta) ──> iytebot-api:8000
 ```
 
-## 2. App
+## Once, on the server (`ssh pafta`)
 
 ```bash
-git clone https://github.com/raccoon-42/student-affairs-chatbot.git /opt/iytebot
-cd /opt/iytebot
+# swap 384 MB -> 2 GB: the bot and the panel's video work can peak together
+sudo swapoff /swapfile && sudo fallocate -l 2G /swapfile && sudo chmod 600 /swapfile \
+  && sudo mkswap /swapfile && sudo swapon /swapfile
 
-# the containers run as uid 1000, not root, and must own the folders they
-# write to; data/ isn't in git, and Docker would create it owned by root
-mkdir -p data
-chown -R 1000:1000 data preprocessing/data
+sudo install -d /srv/iytebot
+sudo install -d -o ali -g ali /srv/iytebot/data /srv/iytebot/preprocessing /srv/iytebot/preprocessing/data
+sudo install -m 600 /dev/null /srv/iytebot/.env && sudo vim /srv/iytebot/.env
 ```
 
-Create `/opt/iytebot/.env` — start from your local one, then change:
+`.env`: start from the local one, then
 
-- `ABUSE_EXEMPT=` and `RATELIMIT_EXEMPT=` — **empty**, no dev IPs in prod
-- `COOKIE_SECURE=1` — auth cookie only over HTTPS
-- keep: `OPENROUTER_API_KEY`, `GROQ_API_KEY`, `GOOGLE_CLIENT_ID` etc.
-- In Google Cloud Console → the OAuth client → add
-  `https://<your-domain>` to Authorized JavaScript origins, or sign-in
-  will fail in prod.
+- `QDRANT_API_KEY`: a new one, `openssl rand -hex 32`
+- `PSEUDONYM_KEY`: another, the same way; keep it (pseudonyms change with it)
+- `ABUSE_EXEMPT=`, `RATELIMIT_EXEMPT=`: empty
+- `QDRANT_URL`: drop it (compose sets it)
+
+## Once, from the Mac
 
 ```bash
-docker compose -f docker-compose.prod.yml up -d --build   # ~10 min first time
+rsync -a preprocessing/data/ pafta:/srv/iytebot/preprocessing/data/   # corpora + index state
+deploy/ship.sh          # build, load, start
+deploy/copy_index.sh    # this machine's Qdrant collections -> the server's
 ```
 
-## 3. Indexing happens by itself
+Try it before there is a domain (local dev server stopped, same port):
+`ssh -N -L 8000:127.0.0.1:8000 pafta`, then http://localhost:8000.
 
-Qdrant starts empty. The processed corpora are in git; on first start the
-check-updates service finds no recorded index state and runs a baseline
-check, indexing everything (one-time full embed via OpenRouter, cost is
-small) and re-downloading the gitignored raw PDFs by itself:
+## Updating
 
-```bash
-docker compose -f docker-compose.prod.yml logs -f check-updates
-```
+`deploy/ship.sh`. `data/`, `preprocessing/data/` and the Qdrant volume
+survive it.
 
-Every corpus should end with a recorded baseline. From then on the
-service re-checks daily at 09:30 TR.
+## When there is a domain
 
-## 4. Domain + nginx + TLS
-
-Point an A record for your domain at the droplet IP, then:
-
-```bash
-apt install -y nginx certbot python3-certbot-nginx
-cp deploy/nginx.conf /etc/nginx/sites-available/iytebot
-# edit server_name in that file to your domain
-ln -s /etc/nginx/sites-available/iytebot /etc/nginx/sites-enabled/
-rm /etc/nginx/sites-enabled/default
-nginx -t && systemctl reload nginx
-certbot --nginx -d <your-domain>
-```
-
-## 5. Verify
-
-- `https://<domain>` loads the UI; ask something; citation chips render.
-- Google sign-in works (needs the origin registered, step 2).
-- `docker compose -f docker-compose.prod.yml logs -f check-updates`
-  says "next corpus check in Ns".
-- Mic + clipboard buttons work (they require HTTPS).
-
-## Updating the app later
-
-```bash
-cd /opt/iytebot && git pull
-chown -R 1000:1000 data preprocessing/data   # files git just wrote are root's
-docker compose -f docker-compose.prod.yml up -d --build
-```
-
-SQLite (`data/`), corpora and index state (`preprocessing/data/`) and the
-qdrant volume all survive rebuilds — they live outside the image.
-
-## Backup
-
-`data/app.db` is the only irreplaceable state (users + conversations);
-corpora and the qdrant index can always be rebuilt from source. A daily
-`sqlite3 data/app.db ".backup ..."` to somewhere off-droplet is enough.
+1. DNS: an A record for the domain to `185.8.131.215`.
+2. `/srv/pafta/compose.yaml`: Caddy joins the bot's network.
+   ```yaml
+   caddy:
+     networks: [default, iytebot]
+   networks:
+     iytebot:
+       external: true
+   ```
+3. `/srv/pafta/Caddyfile`:
+   ```
+   <domain> {
+   	# images ride in the chat request as base64 (MAX_IMAGE_CHARS ~6 MB)
+   	request_body {
+   		max_size 10MB
+   	}
+   	encode zstd gzip
+   	# not the sites' (site-headers): their microphone=() kills the mic button
+   	header {
+   		Strict-Transport-Security "max-age=31536000"
+   		X-Content-Type-Options nosniff
+   		Referrer-Policy strict-origin-when-cross-origin
+   		-Server
+   	}
+   	# answers stream: pass each piece on at once
+   	reverse_proxy iytebot-api:8000 {
+   		flush_interval -1
+   	}
+   }
+   ```
+   Then `cd /srv/pafta && sudo docker compose up -d`.
+4. `/srv/iytebot/.env`: `COOKIE_SECURE=1`; Google Cloud Console, the
+   OAuth client: add `https://<domain>` to Authorized JavaScript origins.
+5. `uptime.sh`: add `https://<domain>/health`.

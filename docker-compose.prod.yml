@@ -1,17 +1,15 @@
-# Production stack (VPS). Standalone on purpose — no override merging:
-#   docker compose -f docker-compose.prod.yml up -d --build
-# Differences from the dev compose:
-#   - api binds to 127.0.0.1 only; nginx on the host terminates HTTPS
-#     and proxies to it (deploy/nginx.conf)
-#   - --proxy-headers so rate limiting sees the real client IP, not nginx
-#   - qdrant publishes no ports at all — only reachable on the compose network
-#   - ./data (SQLite) and ./preprocessing/data are bind-mounted so users,
-#     conversations, corpora and index state survive rebuilds
-#   - restart: unless-stopped everywhere
-#   - container logs capped (json-file grows unbounded by default)
-# The app runs as uid 1000 (Dockerfile): on the host, data/ and
-# preprocessing/data/ must be writable by it, e.g.
-#   sudo chown -R 1000:1000 data preprocessing/data
+# Production stack, in /srv/iytebot on the server (pafta) as compose.yaml,
+# next to .env. Standalone on purpose, no override merging. The server also
+# runs the offices' sites (/srv/pafta), so:
+#   - the image is built elsewhere and loaded (deploy/ship.sh): the server's
+#     3 GB are too few to build beside the sites
+#   - every service has a share of the 3 GB and two cores, so whatever the
+#     bot does, the sites stay up
+#   - api and qdrant publish on 127.0.0.1 only; /srv/pafta's Caddy reaches
+#     the api on the "iytebot" network once there is a domain
+#   - --proxy-headers so rate limiting sees the real client IP, not Caddy's
+# The app runs as uid 1000 (Dockerfile), ali on the server, who owns data/
+# and preprocessing/data/.
 x-logging: &logging
   driver: json-file
   options:
@@ -20,21 +18,34 @@ x-logging: &logging
 
 services:
   api:
-    build: .
-    # trust X-Forwarded-For only from private-range proxies (the docker
-    # gateway that fronts nginx) — never "*", which would take the
-    # client-supplied, spoofable leftmost address as the real IP
+    image: iytebot:latest
+    # trust X-Forwarded-For only from private-range proxies (Caddy on the
+    # compose network) — never "*", which would take the client-supplied,
+    # spoofable leftmost address as the real IP
     command: uvicorn app.api.api:app --host 0.0.0.0 --port 8000 --proxy-headers --forwarded-allow-ips "127.0.0.1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    mem_limit: 512m
+    cpus: 1.0
+    pids_limit: 256
+    # reached over an SSH tunnel until there is a domain
     ports:
       - "127.0.0.1:8000:8000"
     env_file: .env
     environment:
       QDRANT_URL: http://qdrant:6333
+      # here, not the key file beside the database: a copy of data/ must
+      # not carry what turns its pseudonyms back into emails
+      PSEUDONYM_KEY: ${PSEUDONYM_KEY:?set PSEUDONYM_KEY in .env}
     volumes:
       - ./data:/app/data
     depends_on:
       - qdrant
-    restart: unless-stopped
+    networks:
+      default:
+        # the name Caddy uses, clearer than "api" beside the sites
+        aliases: [iytebot-api]
     logging: *logging
     # the image has no curl; check-updates (same image) serves nothing, so
     # the check sits here, not in the Dockerfile
@@ -45,15 +56,13 @@ services:
       retries: 3
       start_period: 20s
 
-  qdrant:
-    image: qdrant/qdrant:v1.20.2  # pinned, see docker-compose.yml
-    volumes:
-      - qdrant_storage:/qdrant/storage
-    restart: unless-stopped
-    logging: *logging
-
   check-updates:
-    build: .
+    image: iytebot:latest
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    mem_limit: 512m
+    cpus: 0.5
     env_file: .env
     environment:
       QDRANT_URL: http://qdrant:6333
@@ -61,29 +70,28 @@ services:
       - ./preprocessing/data:/app/preprocessing/data
     depends_on:
       - qdrant
-    restart: unless-stopped
     logging: *logging
-    command:
-      - sh
-      - -c
-      # on first start (no recorded index state) the baseline check runs
-      # right away, so `docker compose up` alone indexes a fresh deploy;
-      # then daily at 06:30 UTC (09:30 TR) — sleep-until keeps restarts
-      # from re-running the check immediately
-      - |
-        until python -c 'import os, requests; requests.get(os.environ["QDRANT_URL"] + "/readyz", timeout=2).raise_for_status()' 2>/dev/null; do
-          echo "waiting for qdrant..."; sleep 2
-        done
-        if [ ! -f preprocessing/data/index_state.json ]; then
-          echo "no recorded index state — running baseline corpus check"
-          python -m preprocessing.check_updates || echo "baseline check failed — will retry at the daily check"
-        fi
-        while true; do
-          next=$$(python -c 'import datetime as d; n=d.datetime.now(); t=n.replace(hour=6,minute=30,second=0,microsecond=0); print(int(((t if t>n else t+d.timedelta(days=1))-n).total_seconds()))')
-          echo "next corpus check in $${next}s"
-          sleep "$$next"
-          python -m preprocessing.check_updates || echo "check_updates failed — retrying tomorrow"
-        done
+    command: ["sh", "scripts/check_updates_daily.sh"]
+
+  qdrant:
+    image: qdrant/qdrant:v1.20.2  # pinned, see docker-compose.yml
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 768m
+    cpus: 1.0
+    environment:
+      QDRANT__SERVICE__API_KEY: ${QDRANT_API_KEY:?set QDRANT_API_KEY in .env}
+    # for deploy/copy_index.sh, over SSH
+    ports:
+      - "127.0.0.1:6333:6333"
+    volumes:
+      - qdrant_storage:/qdrant/storage
+    logging: *logging
+
+networks:
+  default:
+    # a fixed name, so /srv/pafta's Caddy can join it
+    name: iytebot
 
 volumes:
   qdrant_storage:
