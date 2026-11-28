@@ -65,6 +65,20 @@ def normalize_query(query: str) -> str:
     return _COURSE_CODE.sub(r'\1 \2', query)
 
 
+def _query_form(text: str) -> str:
+    """The text the dense search embeds (BM25 lowercases anyway). The
+    embedding is sensitive to form: "erasmus başvurusu nasıl yapılıyor"
+    missed the online-application chunk in the guides' top 30, with "?" or
+    a capital E it ranked 2nd. QUERY_FORM: "mark" (default) a "?" added,
+    "" as written, "question" a capital and a "?" (lost a case: the
+    student's casing matters, docs/adr/0011)."""
+    if settings.QUERY_FORM and text and text.rstrip()[-1:] not in ".?!":
+        text = text.rstrip() + "?"
+    if settings.QUERY_FORM == "question" and text:
+        text = text[0].upper() + text[1:] if text[0] != "i" else "İ" + text[1:]
+    return text
+
+
 def _course_level(query: str) -> Optional[str]:
     """Program level a (normalized) query names, as course metadata spells it."""
     text = query.lower()
@@ -684,7 +698,7 @@ class Retriever:
 
     def _embed_query(self, query):
         # any model-specific instruction prefix lives in the embedder
-        return self._embedder.embed_query(query)
+        return self._embedder.embed_query(_query_form(query))
 
     def _hybrid_search(self, query, collection, top_k, filters=None, vector=None, rrf_k=None,
                        also=()):

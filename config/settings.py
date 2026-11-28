@@ -49,6 +49,10 @@ HYBRID_PREFETCH = 50  # how deep each ranking goes before fusion
 # best collection's is left out of the answer call. On the retrieval eval a
 # needed collection fell at most 0.162 below (docs/adr/0013). None keeps all.
 ROUTE_GAP = 0.20
+# how the dense search sees the question: "mark" (the default) with a "?"
+# added, "" as written, "question" with a capital and a "?" too
+# (app.retrieval._query_form; docs/adr/0027: "mark" lost no eval case)
+QUERY_FORM = os.getenv("QUERY_FORM", "mark")
 
 # LLM backends
 OPENROUTER_API_KEY = os.getenv("OPENROUTER_API_KEY")
