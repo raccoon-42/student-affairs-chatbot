@@ -1,0 +1,31 @@
+{
+ "date": "2026-11-29",
+ "cases": 341,
+ "precision_ceiling": 0.3619,
+ "production": {
+  "raw": {
+   "hit@1": 0.8299,
+   "hit@3": 0.9765,
+   "hit@k": 0.9883,
+   "rr": 0.8965,
+   "precision@k": 0.3307,
+   "recall@k": 0.9814
+  },
+  "rewritten": {
+   "hit@1": 0.8416,
+   "hit@3": 0.9853,
+   "hit@k": 0.9853,
+   "rr": 0.9057,
+   "precision@k": 0.3298,
+   "recall@k": 0.98
+  },
+  "both": {
+   "hit@1": 0.8358,
+   "hit@3": 0.9853,
+   "hit@k": 0.9941,
+   "rr": 0.9049,
+   "precision@k": 0.3347,
+   "recall@k": 0.9888
+  }
+ }
+}

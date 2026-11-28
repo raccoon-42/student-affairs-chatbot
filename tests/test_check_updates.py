@@ -16,10 +16,24 @@ def state(tmp_path, monkeypatch):
     return path
 
 
-def run(monkeypatch, syncs, *corpora):
+def run(monkeypatch, syncs, *corpora, evals=None):
+    # the eval steps run real subprocesses against Qdrant (and the label
+    # repair writes the dataset): recorded here, never run
+    evals = [] if evals is None else evals
+    monkeypatch.setattr(check_updates, "check_eval_labels", lambda: evals.append("labels"))
+    monkeypatch.setattr(check_updates, "check_retrieval",
+                        lambda reindexed: evals.append(("retrieval", reindexed)))
     monkeypatch.setattr(check_updates, "SYNCS", syncs)
     monkeypatch.setattr(sys, "argv", ["check_updates", *corpora])
     check_updates.main()
+
+
+def test_the_retrieval_eval_hears_which_corpora_were_reindexed(state, monkeypatch):
+    # a re-parse moves the eval's numbers without a code change (ADR-0030)
+    evals = []
+    run(monkeypatch, {"faq": lambda old, dry_run: {"faq.json": "h1"},
+                      "takvim": lambda old, dry_run: None}, evals=evals)
+    assert evals == ["labels", ("retrieval", ["faq"])]
 
 
 def test_a_corrupt_state_file_re_baselines_instead_of_crashing(state, monkeypatch, capsys):

@@ -35,6 +35,12 @@ sys.path.insert(0, str(ROOT))
 from config import settings  # noqa: E402
 
 DATASET_DIR = ROOT / "tests" / "data" / "retrieval_eval"
+# production's numbers every retrieval change is read against (ADR-0030);
+# --save-baseline writes it
+BASELINE = DATASET_DIR / "baseline.json"
+BASELINE_METRICS = ("hit@1", "hit@3", "hit@k", "rr", "precision@k", "recall@k")
+# a fall this big in hit@k or MRR is a drop: about three of 341 cases
+DROP = 0.01
 CACHE = ROOT / "data" / "eval_cache" / "embeddings.npz"
 SOURCES = ("core", "faq", "synthetic")
 FORMS = ("raw", "rewritten", "both")
@@ -325,6 +331,32 @@ def summarize(records, system, form, subset=None):
                        for m in ("hit@1", "hit@3", "hit@k", "recall@k", "precision@k", "rr")}}
 
 
+def production_summary(records):
+    return {form: {m: round(s[m], 4) for m in BASELINE_METRICS}
+            for form in FORMS if (s := summarize(records, "production", form))}
+
+
+def compare_to_baseline(now, baseline):
+    """Prints production's numbers beside the baseline's; returns the
+    drops: (form, metric, then, now) where hit@k or MRR fell by DROP or
+    more. The other measures are shown, not judged."""
+    print(f"\nproduction against the baseline of {baseline['date']} "
+          f"({baseline['cases']} cases; a hit@k or MRR fall of {DROP} or more is a drop)")
+    print(f"{'form':<10}" + "".join(f"{'MRR' if m == 'rr' else m:>16}" for m in BASELINE_METRICS))
+    drops = []
+    for form, then in baseline["production"].items():
+        if form not in now:
+            continue
+        cells = []
+        for m in BASELINE_METRICS:
+            fell = m in ("hit@k", "rr") and now[form][m] <= then[m] - DROP + 1e-9
+            if fell:
+                drops.append((form, m, then[m], now[form][m]))
+            cells.append(f"{then[m]:.2f} -> {now[form][m]:.2f}{' !' if fell else '  '}")
+        print(f"{form:<10}" + "".join(f"{cell:>16}" for cell in cells))
+    return drops
+
+
 def print_report(records, show_misses, ceiling=None):
     systems = list(records[0]["scores"]) if records else []
     print("\nhit@k = a relevant chunk within the collection's production top_k "
@@ -400,6 +432,11 @@ def main():
     parser.add_argument("--labels", action="store_true",
                         help="only check the labels against the index, and cut back the stale "
                              "ones that still name one chunk (preprocessing.check_updates runs this)")
+    parser.add_argument("--compare", action="store_true",
+                        help="print production against tests/data/retrieval_eval/baseline.json "
+                             "only, exiting 1 on a drop (check_updates runs this after a reindex)")
+    parser.add_argument("--save-baseline", action="store_true",
+                        help="write this run's production numbers as the new baseline")
     args = parser.parse_args()
 
     from app.embeddings import default_embedder
@@ -428,6 +465,20 @@ def main():
     finally:
         embedder.save()
     print(f"{len(cases)} cases, {embedder.misses} new embeddings")
+    if args.save_baseline:
+        BASELINE.write_text(json.dumps({
+            "date": date.today().isoformat(), "cases": len(cases),
+            "precision_ceiling": round(precision_ceiling(cases, chunks), 4),
+            "production": production_summary(records)}, indent=1) + "\n", encoding="utf-8")
+        print(f"wrote {BASELINE.relative_to(ROOT)}")
+    if args.compare:
+        drops = compare_to_baseline(production_summary(records),
+                                    json.loads(BASELINE.read_text(encoding="utf-8")))
+        if drops:
+            sys.exit("production fell below the baseline: " + ", ".join(
+                f"{form} {'MRR' if m == 'rr' else m} {then:.2f} -> {now:.2f}"
+                for form, m, then, now in drops))
+        return
     print_report(records, args.misses, precision_ceiling(cases, chunks))
     if args.out:
         args.out.write_text(json.dumps([
