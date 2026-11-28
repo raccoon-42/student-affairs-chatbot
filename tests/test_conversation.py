@@ -150,6 +150,36 @@ def test_an_empty_streamed_answer_fails_the_turn():
     assert any(line.startswith("llm") and "no tokens" in line for line in conversation.last_debug)
 
 
+def test_each_answer_keeps_what_it_was_made_from():
+    # a dislike is kept with this, so the answer can be looked into later
+    conversation = make_conversation(FakeLLM(reply="cevap"))
+    list(conversation.respond_stream("sınavlar ne zaman", model="other-model"))
+
+    turn = conversation.turns[conversation.last_turn_id]
+    assert turn["query"] == "sınavlar ne zaman" and turn["search_query"] == "sınavlar ne zaman"
+    assert turn["response"] == turn["raw_response"] == "cevap"
+    assert turn["chat_model"] == "other-model"
+    assert any("Final sınavları 5 Ocak'ta" in entry for entry in turn["reference"])
+    assert turn["sources"] and turn["debug"]
+
+
+def test_only_as_many_turns_as_the_history_are_kept():
+    conversation = Conversation(FakeLLM(), FakeRetriever(), model="test-model", max_exchanges=2)
+    ids = []
+    for i in range(4):
+        conversation.respond(f"soru {i}")
+        ids.append(conversation.last_turn_id)
+    assert list(conversation.turns) == ids[-2:]
+
+
+def test_a_refused_question_has_no_turn():
+    conversation = Conversation(FakeLLM(), FakeRetriever(), model="test-model",
+                                gate=RecordingGate(refuse=["hava nasıl"]))
+    conversation.respond("sınavlar ne zaman")
+    conversation.respond("hava nasıl")
+    assert conversation.last_turn_id is None and len(conversation.turns) == 1
+
+
 def test_stream_captures_usage_from_generator_return():
     class UsageLLM(FakeLLM):
         def chat_stream(self, model, messages):

@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>İyteBot · Usage</title>
+  <title>İyteBot · Admin</title>
   <link rel="icon" href="logo.svg" type="image/svg+xml">
   <style>
     /* the app's monochrome palette, standalone so this page has no
@@ -37,9 +37,10 @@
     }
     h1 { font-size: 1.3rem; }
     h1 small { color: var(--muted); font-weight: 400; font-size: 0.85rem; margin-left: 0.5rem; }
-    #windows, #kinds { display: flex; gap: 0.3rem; flex-wrap: wrap; }
-    #kinds { margin-bottom: 1rem; }
-    #windows button, #kinds button {
+    #windows, #kinds, #ratings, #views { display: flex; gap: 0.3rem; flex-wrap: wrap; }
+    #kinds, #ratings { margin-bottom: 1rem; }
+    #views { margin-bottom: 1.25rem; }
+    #windows button, #kinds button, #ratings button, #views button {
       font: inherit;
       font-size: 0.8rem;
       color: var(--muted);
@@ -49,8 +50,10 @@
       padding: 0.25rem 0.75rem;
       cursor: pointer;
     }
-    #windows button:hover, #kinds button:hover { color: var(--text); }
-    #windows button.active, #kinds button.active {
+    #windows button:hover, #kinds button:hover, #ratings button:hover, #views button:hover {
+      color: var(--text);
+    }
+    #windows button.active, #kinds button.active, #ratings button.active, #views button.active {
       color: var(--bg);
       background: var(--text);
       border-color: var(--text);
@@ -93,12 +96,36 @@
     tr.detail th { font-size: 0.68rem; }
     tr.detail td, tr.detail th { padding: 0.35rem 0.6rem; border-bottom: 1px solid var(--border); }
     tr.detail tr:last-child td { border-bottom: none; }
+    /* feedback and questions: text columns wrap, the time stays on one line */
+    td.text { white-space: pre-wrap; overflow-wrap: anywhere; }
+    td.when { white-space: nowrap; color: var(--muted); font-size: 0.85rem; }
+    td.rating-down { color: #c2410c; font-weight: 600; }
+    td.rating-up { color: #15803d; font-weight: 600; }
+    /* a dislike's context */
+    .context { display: grid; gap: 0.9rem; padding: 0.5rem 0; font-size: 0.88rem; }
+    .context h3 {
+      font-size: 0.68rem; font-weight: 600; color: var(--muted);
+      text-transform: uppercase; letter-spacing: 0.04em; margin-bottom: 0.3rem;
+    }
+    .context pre, .context .chunk {
+      white-space: pre-wrap; overflow-wrap: anywhere; margin: 0;
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: 8px; padding: 0.5rem 0.7rem;
+    }
+    .context pre { font-size: 0.78rem; overflow-x: auto; }
+    .context .chunk + .chunk { margin-top: 0.4rem; }
+    .context summary { cursor: pointer; color: var(--muted); }
   </style>
 </head>
 <body>
 <main>
+  <nav id="views">
+    <button data-view="usage" class="active">Usage</button>
+    <button data-view="feedback">Feedback</button>
+    <button data-view="questions">Questions</button>
+  </nav>
   <header>
-    <h1>Usage<small>model spend per person</small></h1>
+    <h1 id="heading">Usage<small>model spend per person</small></h1>
     <div id="windows">
       <button data-days="1">24h</button>
       <button data-days="7">7d</button>
@@ -115,6 +142,11 @@
     <button data-kind="image">Image queries</button>
     <button data-kind="title">Titles</button>
   </div>
+  <div id="ratings" hidden>
+    <button data-rating="-1" class="active">Dislikes</button>
+    <button data-rating="1">Likes</button>
+    <button data-rating="">All ratings</button>
+  </div>
   <table id="usage" hidden>
     <thead>
       <tr>
@@ -127,6 +159,16 @@
         <th class="num">Last seen</th>
       </tr>
     </thead>
+    <tbody></tbody>
+  </table>
+  <table id="feedback" hidden>
+    <thead>
+      <tr><th>When</th><th>Who</th><th>Rating</th><th>Question</th><th>Answer</th></tr>
+    </thead>
+    <tbody></tbody>
+  </table>
+  <table id="questions" hidden>
+    <thead><tr><th>When</th><th>Who</th><th>Question</th></tr></thead>
     <tbody></tbody>
   </table>
   <p id="status">Loading…</p>
@@ -152,9 +194,19 @@ const fmtAgo = (ts) => {
 
 let days = 30;
 let kind = "";
+let rating = "-1";
+let view = "usage";
 const tbody = document.querySelector("#usage tbody");
 const table = document.getElementById("usage");
 const status = document.getElementById("status");
+const HEADINGS = {
+  usage: "Usage<small>model spend per person</small>",
+  feedback: "Feedback<small>rated answers; open one for the whole answer, a dislike for what it was made from</small>",
+  questions: "Questions<small>signed-in users only, by pseudonym; anonymous ones are never stored</small>",
+};
+const fmtWhen = (ts) => new Date(ts * 1000).toLocaleString("en-GB",
+  { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
+const clip = (text, n) => text.length > n ? `${text.slice(0, n)}…` : text;
 
 function cell(tr, text, cls = "") {
   const td = document.createElement("td");
@@ -164,10 +216,134 @@ function cell(tr, text, cls = "") {
   return td;
 }
 
-async function load() {
-  tbody.replaceChildren();
-  table.hidden = true;
+function load() {
+  document.getElementById("heading").innerHTML = HEADINGS[view];
+  document.getElementById("kinds").hidden = view !== "usage";
+  document.getElementById("ratings").hidden = view !== "feedback";
+  for (const id of ["usage", "feedback", "questions"]) {
+    document.getElementById(id).hidden = true;
+    document.querySelector(`#${id} tbody`).replaceChildren();
+  }
   status.textContent = "Loading…";
+  return { usage: loadUsage, feedback: loadFeedback, questions: loadQuestions }[view]();
+}
+
+// null, after saying why, when the page may not read it
+async function fetchAdmin(path, params) {
+  const response = await fetch(`${path}?${params}`).catch(() => null);
+  if (!response || response.status === 403) {
+    status.textContent = "Not authorized — sign in on the main page with an admin account.";
+    return null;
+  }
+  return response.json();
+}
+
+async function loadFeedback() {
+  const params = new URLSearchParams({ days });
+  if (rating) params.set("rating", rating);
+  const data = await fetchAdmin("/admin/feedback", params);
+  if (!data) return;
+  if (!data.feedback.length) { status.textContent = "No ratings in this window."; return; }
+  status.textContent = "";
+  const body = document.querySelector("#feedback tbody");
+  document.getElementById("feedback").hidden = false;
+  for (const row of data.feedback) {
+    const tr = document.createElement("tr");
+    cell(tr, fmtWhen(row.created_at), "when");
+    cell(tr, row.key, "key");
+    cell(tr, row.rating < 0 ? "Dislike" : "Like", row.rating < 0 ? "rating-down" : "rating-up");
+    cell(tr, row.query, "text");
+    cell(tr, clip(row.response, 220), "text");
+    tr.className = "person";
+    tr.addEventListener("click", () => toggleContext(tr, row.id));
+    body.appendChild(tr);
+  }
+}
+
+function block(parent, title, text, tag = "pre") {
+  const section = document.createElement("div");
+  const heading = document.createElement("h3");
+  heading.textContent = title;
+  const content = document.createElement(tag);
+  content.textContent = text;
+  section.append(heading, content);
+  parent.appendChild(section);
+  return section;
+}
+
+async function toggleContext(tr, id) {
+  if (tr.nextElementSibling?.classList.contains("detail")) {
+    tr.nextElementSibling.remove();
+    return;
+  }
+  document.querySelectorAll("tr.detail").forEach((el) => el.remove());
+  const row = await fetch(`/admin/feedback/${id}`).then((r) => (r.ok ? r.json() : null))
+    .catch(() => null);
+  if (!row) return;
+  const detail = document.createElement("tr");
+  detail.className = "detail";
+  const td = document.createElement("td");
+  td.colSpan = 5;
+  const box = document.createElement("div");
+  box.className = "context";
+  td.appendChild(box);
+  detail.appendChild(td);
+  tr.after(detail);
+  if (!row.context) { // a like keeps the question and answer only
+    block(box, "Question", row.query);
+    block(box, "Answer shown", row.response);
+    return;
+  }
+  const { context } = row;
+  block(box, "Searched as", `${context.search_query}\n(model: ${context.chat_model})`);
+  block(box, "Answer shown", row.response);
+  if (context.raw_response && context.raw_response !== row.response) {
+    block(box, "As the model wrote it, before the checks", context.raw_response);
+  }
+  block(box, "Log", (context.debug || []).join("\n"));
+  // the chunks the answer cites first; the rest folded away
+  const cited = new Set([...row.response.matchAll(/\[(\d+)\]/g)].map((m) => m[1]));
+  const number = (entry) => entry.match(/^\[(\d+)\]/)?.[1];
+  const reference = context.reference || [];
+  const citedEntries = reference.filter((entry) => cited.has(number(entry)));
+  const section = block(box, `Cited chunks (${citedEntries.length})`, "", "div");
+  section.lastChild.remove();
+  for (const entry of citedEntries) {
+    const chunk = document.createElement("div");
+    chunk.className = "chunk";
+    chunk.textContent = entry;
+    section.appendChild(chunk);
+  }
+  const rest = document.createElement("details");
+  const summary = document.createElement("summary");
+  summary.textContent = `The other ${reference.length - citedEntries.length} chunks sent to the model`;
+  rest.appendChild(summary);
+  for (const entry of reference.filter((entry) => !cited.has(number(entry)))) {
+    const chunk = document.createElement("div");
+    chunk.className = "chunk";
+    chunk.textContent = entry;
+    rest.appendChild(chunk);
+  }
+  box.appendChild(rest);
+}
+
+async function loadQuestions() {
+  const data = await fetchAdmin("/admin/questions", new URLSearchParams({ days }));
+  if (!data) return;
+  if (!data.questions.length) { status.textContent = "No questions in this window."; return; }
+  status.textContent = "";
+  const body = document.querySelector("#questions tbody");
+  document.getElementById("questions").hidden = false;
+  for (const row of data.questions) {
+    const tr = document.createElement("tr");
+    cell(tr, fmtWhen(row.created_at), "when");
+    cell(tr, row.who, "key");
+    cell(tr, row.query, "text");
+    body.appendChild(tr);
+  }
+}
+
+async function loadUsage() {
   const params = new URLSearchParams({ days });
   if (kind) params.set("kind", kind);
   const response = await fetch(`/admin/usage?${params}`).catch(() => null);
@@ -235,6 +411,24 @@ document.querySelectorAll("#windows button").forEach((button) => {
     document.querySelectorAll("#windows button").forEach((other) =>
       other.classList.toggle("active", other === button));
     days = Number(button.dataset.days);
+    load();
+  });
+});
+
+document.querySelectorAll("#views button").forEach((button) => {
+  button.addEventListener("click", () => {
+    document.querySelectorAll("#views button").forEach((other) =>
+      other.classList.toggle("active", other === button));
+    view = button.dataset.view;
+    load();
+  });
+});
+
+document.querySelectorAll("#ratings button").forEach((button) => {
+  button.addEventListener("click", () => {
+    document.querySelectorAll("#ratings button").forEach((other) =>
+      other.classList.toggle("active", other === button));
+    rating = button.dataset.rating;
     load();
   });
 });

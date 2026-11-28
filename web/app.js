@@ -20,6 +20,8 @@ const STRINGS = {
     error: (message) => `Bir şeyler ters gitti (${message}). Tekrar dener misin?`,
     disclaimer: "İyteBot hata yapabilir. Önemli bilgileri öğrenci işlerinden doğrulayın.",
     viewSources: "Kaynakları görüntüle",
+    goodAnswer: "İyi yanıt",
+    badAnswer: "Kötü yanıt",
     noSources: "Bu yanıt için kaynak bilgisi yok.",
     today: "Bugün",
     micDenied: "Mikrofon izni verilmedi.",
@@ -79,6 +81,8 @@ const STRINGS = {
     error: (message) => `Something went wrong (${message}). Please try again.`,
     disclaimer: "İyteBot can make mistakes. Verify important info with student affairs.",
     viewSources: "View sources",
+    goodAnswer: "Good answer",
+    badAnswer: "Bad answer",
     noSources: "No source info for this answer.",
     today: "Today",
     micDenied: "Microphone permission was denied.",
@@ -605,6 +609,10 @@ const COPY_ICON = '<svg viewBox="0 0 24 24" width="15" height="15"><rect x="9" y
 const CHECK_ICON = '<svg viewBox="0 0 24 24" width="15" height="15"><path d="M5 13l4 4L19 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const MORE_ICON = '<svg viewBox="0 0 24 24" width="15" height="15"><circle cx="5" cy="12" r="1.6" fill="currentColor"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/><circle cx="19" cy="12" r="1.6" fill="currentColor"/></svg>';
 const BOOK_ICON = '<svg viewBox="0 0 24 24" width="16" height="16"><path d="M12 5c-2-1.5-5-2-8-2v16c3 0 6 .5 8 2 2-1.5 5-2 8-2V3c-3 0-6 .5-8 2z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M12 5v16" stroke="currentColor" stroke-width="2"/></svg>';
+// the cuff line is its own path: on a filled (rated) thumb it is drawn in
+// the page's background, so hand and cuff stay apart
+const THUMB_UP_ICON = '<svg viewBox="0 0 24 24" width="15" height="15"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5.9 14 10h5.8a2 2 0 0 1 1.9 2.6l-2.3 8a2 2 0 0 1-1.9 1.4H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.8a2 2 0 0 0 1.8-1.1L12 2a3.1 3.1 0 0 1 3 3.9z"/><path class="cuff" d="M7 10v11"/></g></svg>';
+const THUMB_DOWN_ICON = '<svg viewBox="0 0 24 24" width="15" height="15"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18.1 10 14H4.2a2 2 0 0 1-1.9-2.6l2.3-8A2 2 0 0 1 6.5 2H20a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2.8a2 2 0 0 0-1.8 1.1L12 22a3.1 3.1 0 0 1-3-3.9z"/><path class="cuff" d="M17 14V3"/></g></svg>';
 const TERMINAL_ICON = '<svg viewBox="0 0 24 24" width="15" height="15"><path d="M4 17l6-5-6-5M12 19h8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
 const msgPopover = document.getElementById("msg-popover");
@@ -694,6 +702,23 @@ function addBotActions(messageEl, text, message = {}) {
   });
   row.appendChild(copy);
 
+  // only answers of this visit carry a turn id: the server keeps what an
+  // answer was made from for a while, and a dislike is stored with it.
+  // A rated answer keeps showing its thumb
+  if (message.turnId || message.rating) {
+    for (const [rating, icon, label] of [[1, THUMB_UP_ICON, "goodAnswer"],
+                                         [-1, THUMB_DOWN_ICON, "badAnswer"]]) {
+      const button = document.createElement("button");
+      button.className = "rate";
+      button.dataset.rating = rating;
+      button.innerHTML = icon;
+      button.ariaLabel = button.title = t(label);
+      button.addEventListener("click", () => rateAnswer(message, rating, row));
+      row.appendChild(button);
+    }
+    paintRating(row, message.rating || 0);
+  }
+
   const more = document.createElement("button");
   more.innerHTML = MORE_ICON;
   more.ariaLabel = "Daha fazla";
@@ -704,6 +729,39 @@ function addBotActions(messageEl, text, message = {}) {
   row.appendChild(more);
 
   messageEl.after(row);
+}
+
+// once rated, the chosen thumb stays filled and the other goes away
+function paintRating(row, rating) {
+  for (const button of row.querySelectorAll(".rate")) {
+    const chosen = Number(button.dataset.rating) === rating;
+    button.classList.toggle("rated", chosen);
+    button.disabled = Boolean(rating);
+    button.hidden = Boolean(rating) && !chosen;
+  }
+}
+
+// a rating is final: no changing it, no taking it back
+async function rateAnswer(message, rating, row) {
+  if (message.rating) return;
+  message.rating = rating;
+  paintRating(row, rating);
+  const response = await fetch("/feedback", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ session_id: current().id, turn_id: message.turnId, rating }),
+  }).catch(() => null);
+  if (response?.ok || response?.status === 409) { // 409: rated already, in another tab
+    saveConversations();
+    return;
+  }
+  delete message.rating;
+  paintRating(row, 0);
+  if (response?.status === 410) { // the server no longer has this answer
+    delete message.turnId;
+    saveConversations();
+    row.querySelectorAll(".rate").forEach((button) => button.remove());
+  }
 }
 
 /* ---------- chat ---------- */
@@ -828,6 +886,7 @@ async function send(query, image = null) {
     }
     let sources = [];
     let usage = null;
+    let turnId = null;
     if (answer !== appConfig.off_topic_message) {
       const params = new URLSearchParams({ session_id: conversation.id });
       const data = await fetch(`/chat/sources?${params}`)
@@ -835,6 +894,7 @@ async function send(query, image = null) {
         .catch(() => ({}));
       sources = data.sources ?? [];
       usage = data.usage ?? null;
+      turnId = data.turn_id ?? null;
       // the server drops citation markers that point at unrelated chunks
       // after the stream; render and keep its version
       if (data.answer) answer = data.answer;
@@ -844,7 +904,7 @@ async function send(query, image = null) {
         if (usage.cost) conversation.cost = (conversation.cost || 0) + usage.cost;
       }
     }
-    const botMessage = { role: "bot", text: answer, at: Date.now(), sources, usage };
+    const botMessage = { role: "bot", text: answer, at: Date.now(), sources, usage, turnId };
     conversation.messages.push(botMessage);
     conversation.updated = Date.now();
     saveConversations();

@@ -3,15 +3,20 @@
 Users, auth sessions, and the conversations of signed-in users live
 here, so login and chat history survive restarts. Anonymous chats are
 never written — they exist only in the browser and in the in-memory
-conversation cache.
+conversation cache — except an answer someone rates, which is kept with
+its question (feedback).
 
 sqlite3 from the stdlib, one short-lived connection per operation:
 no pooling, no ORM, no extra dependency. Fine at this scale.
 """
 import hashlib
+import hmac
 import json
+import os
+import secrets
 import sqlite3
 import time
+from functools import lru_cache
 from pathlib import Path
 
 from config import settings
@@ -55,6 +60,18 @@ CREATE TABLE IF NOT EXISTS usage_log (
     created_at REAL NOT NULL
 );
 CREATE INDEX IF NOT EXISTS usage_log_key_time ON usage_log (key, created_at);
+CREATE TABLE IF NOT EXISTS feedback (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    turn_id TEXT NOT NULL UNIQUE,
+    conversation_id TEXT NOT NULL,
+    key TEXT NOT NULL,
+    rating INTEGER NOT NULL,
+    query TEXT NOT NULL,
+    response TEXT NOT NULL,
+    context TEXT,
+    created_at REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS feedback_time ON feedback (created_at);
 """
 
 
@@ -346,5 +363,83 @@ def conversation_messages(conversation_id: str) -> list:
 
 def delete_conversation(conversation_id: str, email: str):
     with _connect() as conn:
-        conn.execute("DELETE FROM conversations WHERE id = ? AND user_email = ?",
-                     (conversation_id, email))
+        deleted = conn.execute("DELETE FROM conversations WHERE id = ? AND user_email = ?",
+                               (conversation_id, email))
+        if deleted.rowcount:  # a deleted chat takes its ratings with it
+            conn.execute("DELETE FROM feedback WHERE conversation_id = ?", (conversation_id,))
+
+
+# ---------- feedback ----------
+
+def pseudonym(key: str) -> str:
+    """Who rated or asked, on the admin page: the same person always gets
+    the same name, which says nothing of their email or IP without the key."""
+    secret = (settings.PSEUDONYM_KEY.encode() if settings.PSEUDONYM_KEY
+              else _key_file(str(Path(settings.DB_PATH).parent / "pseudonym.key")))
+    return hmac.new(secret, key.encode(), hashlib.sha256).hexdigest()[:10]
+
+
+@lru_cache
+def _key_file(path: str) -> bytes:
+    """With no PSEUDONYM_KEY (dev): a key made once and kept beside the
+    database, so a restart doesn't give everyone a new name."""
+    try:
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    except FileExistsError:
+        return Path(path).read_bytes()
+    with os.fdopen(fd, "w") as f:
+        f.write(secrets.token_hex(32))
+    return Path(path).read_bytes()
+
+
+def record_feedback(turn_id: str, conversation_id: str, key: str, rating: int, query: str,
+                    response: str, context: dict = None) -> bool:
+    """One rating per answer (1 like, -1 dislike), for good: False when the
+    answer was rated already. `context` is what the answer was made from
+    (Conversation.turns), kept for dislikes only. `key` is the email or
+    IP, as in usage_log; only its pseudonym is stored."""
+    with _connect() as conn:
+        inserted = conn.execute(
+            """INSERT INTO feedback (turn_id, conversation_id, key, rating, query, response,
+                                     context, created_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+               ON CONFLICT(turn_id) DO NOTHING""",
+            (turn_id, conversation_id, pseudonym(key), rating, query, response,
+             json.dumps(context, ensure_ascii=False) if context else None, time.time()),
+        )
+    return inserted.rowcount == 1
+
+
+def list_feedback(days: float = 30, rating: int = None) -> list:
+    """Newest first, without the context: the admin page opens one at a time."""
+    since = time.time() - days * 86400
+    where = "created_at >= ?" + (" AND rating = ?" if rating else "")
+    params = (since, rating) if rating else (since,)
+    with _connect() as conn:
+        rows = conn.execute(
+            f"""SELECT id, key, rating, query, response, context IS NOT NULL AS has_context,
+                       created_at
+                FROM feedback WHERE {where} ORDER BY created_at DESC""", params).fetchall()
+    return [dict(row) | {"has_context": bool(row["has_context"])} for row in rows]
+
+
+def feedback_detail(feedback_id: int) -> dict | None:
+    with _connect() as conn:
+        row = conn.execute("SELECT * FROM feedback WHERE id = ?", (feedback_id,)).fetchone()
+    if not row:
+        return None
+    return dict(row) | {"context": json.loads(row["context"]) if row["context"] else None}
+
+
+def recent_questions(days: float = 7, limit: int = 500) -> list:
+    """Signed-in users' questions, newest first, by pseudonym (anonymous
+    ones are never stored, unless rated)."""
+    since = time.time() - days * 86400
+    with _connect() as conn:
+        rows = conn.execute(
+            """SELECT m.content AS query, c.user_email AS email, m.created_at
+               FROM messages m JOIN conversations c ON c.id = m.conversation_id
+               WHERE m.role = 'user' AND m.created_at >= ?
+               ORDER BY m.created_at DESC LIMIT ?""", (since, limit)).fetchall()
+    return [{"query": row["query"], "who": pseudonym(row["email"]),
+             "created_at": row["created_at"]} for row in rows]

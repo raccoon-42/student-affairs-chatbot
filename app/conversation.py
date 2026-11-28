@@ -7,6 +7,8 @@ fake in tests) — history is owned by the instance, not the module.
 import re
 import sys
 import time
+import uuid
+from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor, wait
 
 from app.citations import (add_date_markers, add_missing_markers, add_phrase_markers,
@@ -285,6 +287,12 @@ class Conversation:
         self.turn_usage = []  # every LLM call of the latest turn: {kind, model, tokens, cost}
         self._early = None  # gate + retrieval started on the student's words, see _start
         self.turn_started = None  # when the API let the running turn start, else None
+        # what each recent answer was made from, by turn id, so a student's
+        # dislike can be kept with it (the API's /feedback); the judge's
+        # failure log uses the same field names
+        self.turns = OrderedDict()
+        self.last_turn_id = None  # the latest answer's, None after a refusal
+        self._pending_search_query = self._pending_model = None
 
     def _log(self, line):
         print(line, file=sys.stderr)
@@ -302,6 +310,7 @@ class Conversation:
 
     def respond(self, query: str, model: str = None, education_type: str = None) -> str:
         self.last_answer = None
+        self._pending_model = model or self._model
         verdict = self._prepare(query, education_type)
         if verdict != "ok":
             return REFUSALS[verdict]
@@ -325,6 +334,7 @@ class Conversation:
         citation check runs once the answer is complete, so the tokens
         already sent can differ from last_answer; the UI re-renders with it."""
         self.last_answer = None
+        self._pending_model = model or self._model
         query, search_query = self._resolve_search_query(query, image, education_type)
         yield STAGE_GATING
         stages = self._gate_and_build(query, search_query, education_type, image)
@@ -406,6 +416,7 @@ class Conversation:
         recapitalized), and then nothing waits for the rewrite twice."""
         self._early = None
         self.last_debug = []
+        self.last_turn_id = None
         self.last_usage = None  # refusals never reach the main call
         self.turn_usage = []
         search_query = query
@@ -533,6 +544,7 @@ class Conversation:
         ]
         self._messages.append({"role": "user", "content": content})
         self._pending_query = query
+        self._pending_search_query = search_query
         return "ok"
 
     def _start(self, search_query, query, education_type):
@@ -623,11 +635,25 @@ class Conversation:
         # question, fresh context is retrieved every turn anyway
         self._messages[-1] = {"role": "user", "content": self._pending_query}
         self._messages.append({"role": "assistant", "content": answer})
+        self._record_turn(answer)
 
         # system prompt + last N user/assistant pairs
         limit = 1 + 2 * self._max_exchanges
         if len(self._messages) > limit:
             self._messages = [self._messages[0]] + self._messages[-(limit - 1):]
+
+    def _record_turn(self, answer):
+        """Keep what this answer was made from, as many turns back as the
+        history goes: a dislike can come a few questions later."""
+        self.last_turn_id = uuid.uuid4().hex
+        self.turns[self.last_turn_id] = {
+            "query": self._pending_query, "search_query": self._pending_search_query,
+            "response": answer, "raw_response": self.last_raw_answer,
+            "reference": self.last_reference, "sources": self.last_sources,
+            "debug": list(self.last_debug), "chat_model": self._pending_model,
+        }
+        while len(self.turns) > self._max_exchanges:
+            self.turns.popitem(last=False)
 
     def suggest_title(self, model):
         """(title, usage): a short sidebar title for the first exchange,
