@@ -15,13 +15,13 @@
     "bolum": "BİRİNCİ BÖLÜM - Amaç, Kapsam, Dayanak ve Tanımlar",
     "madde": 3,
     "baslik": "Dayanak",
-    "metin": "(1) Bu Yönerge, 2547 sayılı Yükseköğretim Kanununun 14 üncü maddesine, Yükseköğretim Kurumlarında Ön Lisans ve Lisans Düzeyindeki Programlar Arasında Geçiş, Çift Ana Dal, Yan Dal ile Kurumlar Arası Kredi Transferi Yapılması Esaslarına İlişkin Yönetmelik’e ve Yükseköğretim Kurulu kararlarına dayanılarak hazırlanmıştır."
+    "metin": "(1) Bu Yönerge, 2547 sayılı Yükseköğretim Kanununun 14 üncü maddesine, Yükseköğretim Kurumlarında Ön Lisans ve Lisans Düzeyindeki Programlar Arasında Geçiş, Çift Ana Dal, Yan Dal ile Kurumlar Arası Kredi Transferi Yapılması Esaslarına İlişkin Yönetmeliğe ve Yükseköğretim Kurulu kararlarına dayanılarak hazırlanmıştır."
   },
   {
     "bolum": "BİRİNCİ BÖLÜM - Amaç, Kapsam, Dayanak ve Tanımlar",
     "madde": 4,
     "baslik": "Tanımlar",
-    "metin": "(1) Bu Yönergede geçen; DGS: Dikey Geçiş Sınavını, Enstitü / İYTE: İzmir Yüksek Teknoloji Enstitüsünü, Merkezi Yerleştirme Puanı: Öğrencinin ÖSYS/YKS/DGS sonucunu, ÖİDB: İYTE Öğrenci İşleri Daire Başkanlığını, ÖSYS: Öğrenci Seçme Yerleştirme Sistemini, Yatay Geçiş Komisyonu: Yatay geçiş başvurularının değerlendirildiği ilgili bölüm başkanlığı tarafından belirlenen komisyonu, YKS: Yükseköğretim Kurumları Sınavını, ifade eder."
+    "metin": "(1) Bu Yönergede geçen; a) Enstitü / İYTE: İzmir Yüksek Teknoloji Enstitüsünü, b) ÖİDB: İYTE Öğrenci İşleri Daire Başkanlığını, c) ÖSYS: Öğrenci Seçme Yerleştirme Sistemini, ç) Yatay Geçiş Komisyonu: Yatay geçiş başvurularının değerlendirildiği ilgili bölüm başkanlığı tarafından belirlenen komisyonu d) YKS: Yükseköğretim Kurumları Sınavını e) YDYO: İYTE Yabancı Diller Yüksekokulu Müdürlüğünü, f) ÖBS: İYTE Öğrenci Bilgi Sistemini, g) Merkezi Yerleştirme Puanı: Öğrencinin ÖSYS/YKS/DGS sonucunu, h) DGS: Dikey Geçiş Sınavını, ifade eder."
   },
   {
     "bolum": "İKİNCİ BÖLÜM - Kontenjan, Başvuru Koşulları, Diğer Koşullar, Başvuru Süreci ve İngilizce Yeterlik",
@@ -33,71 +33,65 @@
     "bolum": "İKİNCİ BÖLÜM - Kontenjan, Başvuru Koşulları, Diğer Koşullar, Başvuru Süreci ve İngilizce Yeterlik",
     "madde": 6,
     "baslik": "Başvuru Koşulları",
-    "metin": "(1) Adayın kayıt olduğu yıldaki ilgili merkezi yerleştirme puanının, Enstitümüzde geçiş yapmak istediği programın o yıla ait taban puanına eşit veya yüksek olması gereklidir. (2) Adayın, ÖSYS/YKS Yükseköğretim Programları ve Kontenjanları Kılavuzunda yer alan; a) Ülkemizdeki, KKTC'deki veya yurt dışındaki yükseköğretim kurumlarına merkezi yerleştirme ile, b) Ülkemizdeki veya KKTC’deki yükseköğretim kurumlarına ÖSYS/YKS puanı ve Özel Yetenek Sınavı sonucuna göre yerleşerek kayıt yaptırmış olması gereklidir. (3) Yalnızca bir program için yatay geçiş başvurusu yapılabilir. (4) Başvurular, güz yarıyılı için 1-15 Ağustos tarihleri arasında ÖİDB’ye yapılır. (5) Hazırlık, 1., 2., 3. ve 4. sınıf öğrencileri başvuru yapabilir."
+    "metin": "(1) Adayın kayıt olduğu yıldaki ilgili merkezi yerleştirme puanının, Enstitümüzde geçiş yapmak istediği programın o yıla ait taban puanına eşit veya yüksek olması gereklidir. (2) Adayın, ÖSYS/YKS Yükseköğretim Programları ve Kontenjanları Kılavuzunda yer alan; a) Ülkemizdeki, KKTC'deki veya yurt dışındaki yükseköğretim kurumlarına merkezi yerleştirme ile, b) Ülkemizdeki veya KKTC’deki yükseköğretim kurumlarına ÖSYS/YKS puanı ve Özel Yetenek Sınavı sonucuna göre yerleşerek kayıt yaptırmış olması gereklidir. (3) Yalnızca bir program için yatay geçiş başvurusu yapılabilir. (4) Başvurular, güz yarıyılı için YÖK tarafından belirlenen tarihler arasında ÖİDB’ye yapılır. (5) Hazırlık, 1., 2., 3. ve 4. sınıf öğrencileri başvuru yapabilir. (6) Adayın kayıt olduğu yılda, Enstitümüzde başvuru yapmak istediği programa öğrenci kabul edilmemiş (taban puan oluşmamış) ise aday başvuru yapamaz. (7) ÖSYS/YKS veya DGS ile yerleşerek yeni kayıt olan öğrenci, kayıt olduğu yılda başvuru yapamaz. (8) DGS ile yerleşerek kayıt olan öğrenci, yalnızca kayıt olduğu yıldaki DGS kılavuzunda öğrencinin ön lisans alanı ile tercih edebileceği belirtilen programlara başvuru yapabilir. (9) Hazırlık sınıfında azami öğrenim süresini doldurmuş ve halen kayıtlı olan öğrenci, başvuru koşullarını sağlaması halinde başvuru yapabilir. Bu adayın İYTE Yabancı Diller Yüksekokulu Müdürlüğü hazırlık sınıfından muaf olma şartlarından birini sağlaması durumunda başvurusu değerlendirilecektir. (10) Öğretim dili Türkçe programdan aynı isimli programa 2. ve daha üst sınıfta iken geçiş yapmak isteyen adayın, İYTE Yabancı Diller Yüksekokulu Müdürlüğü hazırlık sınıfından muaf olma şartlarından birini sağlaması durumunda başvurusu değerlendirilecektir."
   },
   {
     "bolum": "İKİNCİ BÖLÜM - Kontenjan, Başvuru Koşulları, Diğer Koşullar, Başvuru Süreci ve İngilizce Yeterlik",
     "madde": 7,
-    "baslik": "Diğer Koşullar",
-    "metin": "(1) Adayın kayıt olduğu yılda, Enstitümüzde başvuru yapmak istediği programa öğrenci kabul edilmemiş (taban puan oluşmamış) ise aday başvuru yapamaz. (2) ÖSYS/YKS veya DGS ile yerleşerek yeni kayıt olan öğrenci, kayıt olduğu yılda başvuru yapamaz. (3) DGS ile yerleşerek kayıt olan öğrenci, yalnızca kayıt olduğu yıldaki DGS kılavuzunda öğrencinin ön lisans alanı ile tercih edebileceği belirtilen programlara başvuru yapabilir. (4) Hazırlık sınıfında azami öğrenim süresini doldurmuş ve halen kayıtlı olan öğrenci, başvuru koşullarını sağlaması halinde başvuru yapabilir. Bu adayın İYTE Yabancı Diller Yüksekokulu Müdürlüğü hazırlık sınıfından muaf olma şartlarından birini sağlaması durumunda başvurusu değerlendirilecektir. (5) Öğretim dili Türkçe programdan aynı isimli programa 2. ve daha üst sınıfta iken geçiş yapmak isteyen adayın, İYTE Yabancı Diller Yüksekokulu Müdürlüğü hazırlık sınıfından muaf olma şartlarından birini sağlaması durumunda başvurusu değerlendirilecektir."
+    "baslik": "Başvuru Süreci",
+    "metin": "(1) Başvuruya ilişkin duyuru ÖİDB internet sayfasında yayınlanır. (2) Başvuru süreci ÖİDB tarafından Öğrenci Bilgi Sistemi üzerinden yürütülür. (3) Süresi içinde ulaşmayan başvurular kabul edilmez. Eksik belgeli başvurular ve koşulları sağlamayan başvurular reddedilir. (4) Öğrenci İşleri Daire Başkanlığı tarafından, adayların eksik belgesi olup/olmadığı, ÖSYM puanının doğruluğu ve azami süresi kontrol edilir. (5) Adaylar, sistemden başvurunun alındığını veya reddedildiğini başvuru modülü üzerinden görüntüler. Adaylara ayrıca bildirim yapılmaz."
   },
   {
     "bolum": "İKİNCİ BÖLÜM - Kontenjan, Başvuru Koşulları, Diğer Koşullar, Başvuru Süreci ve İngilizce Yeterlik",
     "madde": 8,
-    "baslik": "Başvuru Süreci",
-    "metin": "(1) Başvuru süreci ÖİDB tarafından yürütülür. (2) Başvuruya ilişkin duyuru ÖİDB internet sayfasında yayınlanır. (3) Adayların ÖSYS/YKS sonucunun doğruluğu YÖKSİS üzerinden kontrol edilir. (4) Adayların başvuru koşullarını sağlayıp sağlamadığı kontrol edilir. (5) Süresi içinde ulaşmayan, belgeleri eksik olan ve/veya başvuru koşullarını sağlamayan adaylara yazılı bildirim yapılır. (6) Başvuru koşullarını sağlayan adayların başvuru bilgilerini içeren tablo ve başvuru dosyaları değerlendirilmek üzere fakültelere gönderilir."
-  },
-  {
-    "bolum": "İKİNCİ BÖLÜM - Kontenjan, Başvuru Koşulları, Diğer Koşullar, Başvuru Süreci ve İngilizce Yeterlik",
-    "madde": 9,
     "baslik": "İngilizce Yeterlik",
-    "metin": "(1) İYTE’de eğitim dilinin İngilizce olması nedeniyle, adayların İYTE Yabancı Diller Yüksekokulu Müdürlüğü Temel İngilizce Hazırlık Sınıfından muaf olma şartlarından birini sağlamaları gerekmektedir. (2) Temel İngilizce Hazırlık Sınıfından muaf olma şartını sağlayamayan adaylardan; a) Daha önce hiç hazırlık eğitimi almamış olanlar iki yıl, b) Daha önce bir yıl hazırlık eğitimi almış olanlar bir yıl İngilizce hazırlık eğitimi alabileceklerdir."
+    "metin": "(1) Başvurusu alınan adayların yabancı dil muafiyetleri, başvuru modülünde yer alan belgeler incelenerek, YDYO tarafından değerlendirilir. (2) İYTE’de eğitim dilinin İngilizce olması nedeniyle, adayların İYTE Yabancı Diller Yüksekokulu Müdürlüğü Temel İngilizce Hazırlık Sınıfından muaf olma şartlarından birini sağlamaları gerekmektedir. (3) Temel İngilizce Hazırlık Sınıfından muaf olma şartını sağlayamayan adaylardan; a) Daha önce hiç hazırlık eğitimi almamış olanlar iki yıl, b) Daha önce bir yıl hazırlık eğitimi almış olanlar bir yıl İngilizce hazırlık eğitimi alabileceklerdir. (4) Adayların Temel İngilizce Bölümü Hazırlık Sınıfı muafiyet durumları YDYO internet sitesinde ilan edilir. Adaylara ayrıca bildirim yapılmaz. (5) Muafiyet koşullarını sağlamayan adaylar İngilizce Yeterlilik Sınavına alınır. (6) Adayların İngilizce Yeterlilik Sınavı sonucunda, Temel İngilizce Bölümü Hazırlık Sınıfı başarı durumları, YDYO tarafından sisteme işlenir. Sınav sonuçları YDYO internet sitesinde ilan edilir. (7) Temel İngilizce hazırlık sınıfından muaf olmayan adayların hazırlık okuma hakkı olup olmadığı YDYO tarafından değerlendirilir. Muaf olan ve hazırlık okuma hakkı olan adaylar Fakülte değerlendirme aşamasına geçer."
   },
   {
     "bolum": "ÜÇÜNCÜ BÖLÜM - Değerlendirme ve İntibak İşlemleri",
-    "madde": 10,
+    "madde": 9,
     "baslik": "Değerlendirme ve İntibak İşlemleri",
-    "metin": "(1) Değerlendirme ve intibak işlemleri yatay geçiş komisyonu tarafından yürütülür. (2) Başvuruların değerlendirilmesinde sadece öğrencinin kayıtlı olduğu programa yerleştiği yıldaki ÖSYS/YKS veya DGS puanı dikkate alınır, başarı vb. şart aranmaz. (3) Adayların yatay geçiş puanı aşağıdaki formül esas alınarak hesaplanır. Yatay Geçiş Puanı = x/y x: Adayın kayıt olduğu yıldaki ilgili merkezi yerleştirme puanı y: Adayın geçiş yapmak istediği programın adayın yerleştiği yıldaki taban puanı (4) Adaylar, program bazında, intibaklarının yapıldığı sınıflara göre listelenir. (5) Sınıf bazında listelenen aday sayısının, o sınıf için belirlenen; a) Kontenjana eşit veya daha az olması durumunda adayların tümü yerleştirilir. b) Kontenjandan fazla olması durumunda ise yatay geçiş puanı en yüksek adaydan başlamak üzere kontenjan sayısı kadar aday yerleştirilir. (6) Yerleştirilen adayların ders eş değerlik ve intibak işlemleri, İYTE Lisans Öğrencileri Ders Eşdeğerlik ve İntibak Yönergesi hükümlerine göre yapılır. (7) Yerleştirilen adaylar ile bu adaylara ait intibak formları fakülte yönetim kurulu kararı ile ÖİDB’ye gönderilir. (8) Değerlendirmeler Eylül ayının 10’una kadar tamamlanır."
+    "metin": "(1) Başvurusu geçerli bulunan, İngilizce Yeterlilik Koşullarını sağlayan ve hazırlık okuma hakkı bulunduğu YDYO tarafından onaylanan adayların, değerlendirme ve intibak işlemleri Fakültelerde Yatay Geçiş Komisyonu tarafından yürütülür. (2) Fakültelerde yatay geçiş komisyon üyeleri, başvuru bilgilerini içeren tablo ve başvuru dosyalarını sistem üzerinden inceleyerek değerlendirir. (3) Yatay Geçiş Komisyon Üyeleri tarafından; adayın başvurusunun değerlendirilmesinde sadece öğrencinin kayıtlı olduğu programa yerleştiği yıldaki ÖSYS/YKS veya DGS puanı dikkate alınır, başarı vb. şart aranmaz. (4) Adayların yatay geçiş puanı aşağıdaki formül esas alınarak hesaplanır. Yatay Geçiş Puanı = x/y x: Adayın kayıt olduğu yıldaki ilgili merkezi yerleştirme puanı y: Adayın geçiş yapmak istediği programın adayın yerleştiği yıldaki taban puanı (5) Adaylar, program bazında, intibaklarının yapıldığı sınıflara göre listelenir. (6) Sınıf bazında listelenen aday sayısının, o sınıf için belirlenen; a) Kontenjana eşit veya daha az olması durumunda adayların tümü yerleştirilir. b) Kontenjandan fazla olması durumunda ise yatay geçiş puanı en yüksek adaydan başlamak üzere kontenjan sayısı kadar aday yerleştirilir. (7) Yerleştirilen adayların ders eş değerlik ve intibak işlemleri, İYTE Lisans Öğrencileri Ders Eşdeğerlik ve İntibak Yönergesi hükümlerine göre yapılır. (8) Değerlendirme sonuçları Fakülte Yönetim Kurulunda değerlendirilir ve “kazandı/kazanamadı” şeklinde Fakülte Yönetim Kurulu Kararı sonrasında Fakülteler tarafından sistem üzerinden ilan etme işlemi gerçekleştirilir. (9) Asil adaylara ait intibak formları ve geçersiz başvurular (ret nedeni ile birlikte) Fakülte yönetim kurulu kararı ile ÖİDB’ye gönderilir."
+  },
+  {
+    "bolum": "DÖRDÜNCÜ BÖLÜM - Çeşitli ve Son Hükümler",
+    "madde": 10,
+    "baslik": "Sonuçların İlanı",
+    "metin": "(1) Adaylar, yatay geçiş nihai değerlendirme sonuçlarını başvuru sistemi üzerinden görüntüler. Adaylara ayrıca bildirim yapılmaz. Kazanan adaylara ilişkin kayıt duyurusu, ÖİDB internet sayfasında yayınlanır."
   },
   {
     "bolum": "DÖRDÜNCÜ BÖLÜM - Çeşitli ve Son Hükümler",
     "madde": 11,
-    "baslik": "Sonuçların İlanı",
-    "metin": "(1) Yatay geçiş başvuru sonuçları ve kayıt duyurusu ÖİDB internet sayfasında yayınlanır. Adaylara ayrıca bildirim yapılmaz."
+    "baslik": "Kayıtların Yapılması",
+    "metin": "(1) Kazanan adayların kayıtları, akademik takvimde belirlenen tarihlerde ÖİDB tarafından yapılır."
   },
   {
     "bolum": "DÖRDÜNCÜ BÖLÜM - Çeşitli ve Son Hükümler",
     "madde": 12,
-    "baslik": "Kayıtların Yapılması",
-    "metin": "(1) Adayların kayıtları, Eylül ayının 15’ine kadar ÖİDB tarafından yapılır."
-  },
-  {
-    "bolum": "DÖRDÜNCÜ BÖLÜM - Çeşitli ve Son Hükümler",
-    "madde": 13,
     "baslik": "Azami Süre",
     "metin": "(1) Aynı isimli programa yatay geçiş yapan öğrencinin azami öğrenim süresi, programın azami öğrenim süresinden önceki programında geçirdiği süre çıkartılarak hesaplanır. (2) Farklı bir programa yatay geçiş yapan öğrencinin azami öğrenim süresi, programın azami öğrenim süresinden öğrencinin intibakının yapıldığı yarıyıl çıkartılarak hesaplanır."
   },
   {
     "bolum": "DÖRDÜNCÜ BÖLÜM - Çeşitli ve Son Hükümler",
-    "madde": 14,
+    "madde": 13,
     "baslik": "Yatay Geçiş Hakkından Vazgeçme",
     "metin": "(1) İlgili yılda kayıt yaptıran ancak güz yarıyılı derslerinin başlama tarihinden önce ÖİDB’ye başvurarak yatay geçiş hakkından vazgeçen öğrencilerin yatay geçiş işlemleri iptal edilir."
   },
   {
     "bolum": "DÖRDÜNCÜ BÖLÜM - Çeşitli ve Son Hükümler",
-    "madde": 15,
+    "madde": 14,
     "baslik": "Yatay Geçiş Yapma ve Geri Dönme Hakkı",
     "metin": "(1) Adaylar, merkezi yerleştirme puanlarını kullanarak (Ek Madde-1 kapsamında) yalnızca bir defa yatay geçiş yapabilirler. (2) Yatay geçiş yapan öğrenci, önceki yükseköğretim kurumuna daha sonraki yatay geçiş başvuru tarihlerinde geri dönme hakkına sahiptir."
   },
   {
     "bolum": "DÖRDÜNCÜ BÖLÜM - Çeşitli ve Son Hükümler",
-    "madde": 16,
+    "madde": 15,
     "baslik": "Yürürlük",
     "metin": "(1) Bu Yönerge, Enstitü Senatosu tarafından kabul edildiği tarihte yürürlüğe girer."
   },
   {
     "bolum": "DÖRDÜNCÜ BÖLÜM - Çeşitli ve Son Hükümler",
-    "madde": 17,
+    "madde": 16,
     "baslik": "Yürütme",
     "metin": "(1) Bu Yönerge hükümlerini İzmir Yüksek Teknoloji Enstitüsü Rektörü yürütür."
   }

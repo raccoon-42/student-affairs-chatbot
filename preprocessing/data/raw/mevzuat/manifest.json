@@ -44,7 +44,7 @@
   {
     "title": "İYTE Lisans Programları Yurtdışından Öğrenci Kabulü ve Eğitim Yönergesi",
     "category": "yonergeler",
-    "source_url": "https://ogrenciisleri.iyte.edu.tr/wp-content/uploads/sites/99/2025/06/İYTE-Lisans-Programları-Yurtdışından-Öğrenci-Kabulü-ve-Eğitim-Yönergesi-20.06.2025.pdf",
+    "source_url": "https://ogrenciisleri.iyte.edu.tr/wp-content/uploads/sites/99/2026/09/İYTE-Lisans-Programları-Yurtdışından-Öğrenci-Kabulü-ve-Eğitim-Yönergesi-14.09.2026.pdf",
     "file": "yonergeler/iyte-lisans-programlari-yurtdisindan-ogrenci-kabulu-ve-egitim-yonergesi.pdf"
   },
   {
@@ -110,7 +110,7 @@
   {
     "title": "İYTE Merkezi Yerleştirme Puanı ile Yatay Geçiş Yönergesi",
     "category": "yonergeler",
-    "source_url": "https://ogrenciisleri.iyte.edu.tr/wp-content/uploads/sites/99/2023/06/%C4%B0YTE-Merkezi-Yerle%C5%9Ftirme-Puan%C4%B1-ile-Yatay-Ge%C3%A7i%C5%9F-Y%C3%B6nergesi.pdf",
+    "source_url": "https://ogrenciisleri.iyte.edu.tr/wp-content/uploads/sites/99/2026/07/Merkezi-Yatay-Geçiş-Yönergesi-30.07.2026.pdf",
     "file": "yonergeler/iyte-merkezi-yerlestirme-puani-ile-yatay-gecis-yonergesi.pdf"
   },
   {
@@ -148,5 +148,11 @@
     "category": "esaslar",
     "source_url": "https://ogrenciisleri.iyte.edu.tr/wp-content/uploads/sites/99/2026/02/İYTE-Lisans-Programı-Öğrencileri-Azami-Öğrenim-Süresi-Sonu-İşlemlerine-İlişkin-Uygulama-Esasları-17.01.2026.pdf",
     "file": "esaslar/iyte-lisans-programi-ogrencileri-azami-ogrenim-suresi-sonu-islemlerine-iliskin-uygulama-esaslari.pdf"
+  },
+  {
+    "title": "2547 Sayılı Yükseköğretim Kanunu Madde 54: Öğrencilerin disiplin işleri",
+    "category": "kanunlar",
+    "source_url": "https://www.mevzuat.gov.tr/mevzuat?MevzuatNo=2547&MevzuatTur=1&MevzuatTertip=5",
+    "file": "kanunlar/2547-madde-54.txt"
   }
 ]
