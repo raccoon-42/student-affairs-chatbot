@@ -802,6 +802,23 @@ header h1 .logo {
   background: var(--surface-2);
 }
 
+/* a rated thumb is shown filled, with no highlight behind it */
+.msg-actions button.rated,
+.msg-actions button.rated:hover {
+  color: var(--text);
+  background: none;
+  cursor: default;
+}
+
+.msg-actions button.rated path {
+  fill: currentColor;
+}
+
+/* the page shows through the cuff line, keeping hand and cuff apart */
+.msg-actions button.rated .cuff {
+  stroke: var(--bg);
+}
+
 .message code {
   background: var(--surface-2);
   border: 1px solid var(--border);

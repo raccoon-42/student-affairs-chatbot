@@ -142,6 +142,10 @@ ABUSE_BLOCK_MINUTES = int(os.getenv("ABUSE_BLOCK_MINUTES", "10"))
 IMPORT_LIMIT = int(os.getenv("IMPORT_LIMIT", "5"))
 IMPORT_MAX_MB = int(os.getenv("IMPORT_MAX_MB", "50"))
 
+# Like/dislike clicks per hour (per user/IP); a rating can be changed or
+# taken back, so this sits above the chat quota
+FEEDBACK_LIMIT = int(os.getenv("FEEDBACK_LIMIT", str(2 * CHAT_LIMIT_USER)))
+
 # Comma-separated emails/IPs exempt from the abuse block only (dev use);
 # message limits and the spam brake still apply to these keys
 ABUSE_EXEMPT = {key.strip() for key in os.getenv("ABUSE_EXEMPT", "").split(",") if key.strip()}
@@ -154,6 +158,13 @@ RATELIMIT_EXEMPT = {key.strip() for key in os.getenv("RATELIMIT_EXEMPT", "").spl
 # Signed-in emails allowed to read /admin/usage (per-person token totals).
 # Empty (the default) disables the endpoint entirely.
 ADMIN_EMAILS = {key.strip() for key in os.getenv("ADMIN_EMAILS", "").split(",") if key.strip()}
+
+# Key of the pseudonyms that stand in for emails/IPs on the admin page's
+# feedback and questions (an HMAC: a plain hash of a guessed address would
+# give the person away). Required in production (docker-compose.prod.yml),
+# where it stays out of data/; unset, as in dev, a key made once is kept
+# beside the database (storage.pseudonym).
+PSEUDONYM_KEY = os.getenv("PSEUDONYM_KEY")
 
 # Set to 1 in production: the auth cookie is then only sent over HTTPS.
 # Off by default because local dev runs plain http://localhost.

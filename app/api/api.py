@@ -98,6 +98,16 @@ MESSAGES = {
     "import_quota": {
         "tr": "Kayıtlı konuşmaların depolama sınırına ulaştı.",
         "en": "Your saved conversations have reached the storage limit."},
+    "invalid_feedback": {"tr": "Geçersiz değerlendirme.", "en": "Invalid rating."},
+    "feedback_exists": {
+        "tr": "Bu yanıtı zaten değerlendirdin.",
+        "en": "You've already rated this answer."},
+    "feedback_expired": {
+        "tr": "Bu yanıt artık değerlendirilemiyor.",
+        "en": "This answer can no longer be rated."},
+    "feedback_limit": {
+        "tr": "Çok fazla değerlendirme gönderdin. Lütfen bir süre sonra tekrar dene.",
+        "en": "Too many ratings. Please try again later."},
 }
 
 # suffix appended to a partial streamed answer when the upstream drops
@@ -415,7 +425,9 @@ async def chat_sources(session_id: str, auth_token: str = Cookie(None)):
         # token counter needs no extra request. So does the answer after the
         # citation check, which can differ from the streamed tokens
         return {"sources": cached[0].last_sources, "usage": cached[0].last_usage,
-                "answer": cached[0].last_answer}
+                "answer": cached[0].last_answer,
+                # what the answer's like/dislike buttons send (POST /feedback)
+                "turn_id": cached[0].last_turn_id}
     # the cache is per-process: a restart (e.g. --reload in dev) between
     # streaming and this call would lose the sources — fall back to the
     # persisted transcript's latest assistant message
@@ -489,6 +501,42 @@ async def chat_debug(session_id: str, auth_token: str = Cookie(None)):
             "raw_answer": cached[0].last_raw_answer if cached else None}
 
 
+_feedback_limiter = RateLimiter(settings.FEEDBACK_LIMIT)
+
+
+class Feedback(BaseModel):
+    session_id: str
+    turn_id: str
+    rating: int  # 1 like, -1 dislike; once per answer
+
+
+@app.post("/feedback")
+async def feedback(request: Request, body: Feedback, auth_token: str = Cookie(None)):
+    """A like or dislike under an answer. A dislike keeps what the answer
+    was made from (Conversation.turns) for the admin page. A rating can't
+    be changed or taken back. Only answers still in the conversation cache
+    can be rated, which also keeps made-up turn ids out."""
+    if (len(body.session_id) > MAX_CONVERSATION_ID_CHARS or len(body.turn_id) > 32
+            or body.rating not in (-1, 1)):
+        raise LocalizedError(422, "invalid_feedback")
+    user = auth.sessions.get(auth_token)
+    _authorize_conversation(body.session_id, user)
+    key = _limit_key(request, user)
+    if key not in settings.RATELIMIT_EXEMPT and not _feedback_limiter.allow(key):
+        raise LocalizedError(429, "feedback_limit")
+    with _sessions_lock:
+        cached = _sessions.get(("openrouter", body.session_id))
+    turn = cached[0].turns.get(body.turn_id) if cached else None
+    if turn is None:
+        raise LocalizedError(410, "feedback_expired")
+    context = {k: v for k, v in turn.items() if k not in ("query", "response")}
+    if not storage.record_feedback(body.turn_id, body.session_id, key, body.rating,
+                                   turn["query"], turn["response"],
+                                   context if body.rating < 0 else None):
+        raise LocalizedError(409, "feedback_exists")
+    return {"ok": True}
+
+
 @app.get("/usage/me")
 async def usage_me(request: Request, days: float = 30, auth_token: str = Cookie(None)):
     """The caller's own LLM spend, broken down by pipeline step — feeds
@@ -511,6 +559,31 @@ async def admin_usage(days: float = 7, kind: str = None, auth_token: str = Cooki
     face is /admin.html."""
     _require_admin(auth_token)
     return {"days": days, "kind": kind, "usage": storage.usage_by_key(days, kind)}
+
+
+@app.get("/admin/feedback")
+async def admin_feedback(days: float = 30, rating: int = None, auth_token: str = Cookie(None)):
+    """Rated answers, newest first; `rating` -1 for dislikes only."""
+    _require_admin(auth_token)
+    return {"days": days, "feedback": storage.list_feedback(days, rating)}
+
+
+@app.get("/admin/feedback/{feedback_id}")
+async def admin_feedback_detail(feedback_id: int, auth_token: str = Cookie(None)):
+    """One rated answer with what it was made from: the search query, every
+    chunk, the answer before the checks and the turn's log."""
+    _require_admin(auth_token)
+    row = storage.feedback_detail(feedback_id)
+    if row is None:
+        raise HTTPException(404)
+    return row
+
+
+@app.get("/admin/questions")
+async def admin_questions(days: float = 7, auth_token: str = Cookie(None)):
+    """Signed-in users' questions, newest first."""
+    _require_admin(auth_token)
+    return {"days": days, "questions": storage.recent_questions(days)}
 
 
 @app.get("/admin/usage/detail")
