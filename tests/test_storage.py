@@ -110,3 +110,20 @@ def test_ownership_and_delete():
     storage.delete_conversation("conv1", USER["email"])
     assert storage.conversation_owner("conv1") is None
     assert storage.conversation_messages("conv1") == []  # cascade removed them
+
+
+def test_rows_past_their_retention_are_purged(monkeypatch):
+    # the periods the privacy notice states: usage 12 months, ratings 24
+    import time
+    now = time.time()
+    monkeypatch.setattr(time, "time", lambda: now - 400 * 86400)
+    storage.record_usage("1.2.3.4", "m", "chat", 1, 1)
+    storage.record_feedback("old", "c", "1.2.3.4", 1, "q", "a")
+    monkeypatch.setattr(time, "time", lambda: now - 800 * 86400)
+    storage.record_feedback("older", "c", "1.2.3.4", 1, "q", "a")
+    monkeypatch.setattr(time, "time", lambda: now)
+    storage.record_usage("1.2.3.4", "m", "chat", 1, 1)
+
+    assert storage.purge_expired() == {"usage": 1, "feedback": 1}
+    assert storage.usage_by_key(days=36500)[0]["calls"] == 1
+    assert [row["query"] for row in storage.list_feedback(days=36500)] == ["q"]

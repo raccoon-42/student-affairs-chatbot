@@ -4,6 +4,7 @@ import re
 import sys
 import time
 import uuid
+from contextlib import asynccontextmanager
 from functools import lru_cache
 from threading import Lock, Thread
 
@@ -22,10 +23,29 @@ from app.llm import OpenRouterLLM
 from app.retrieval import default_retriever
 from config import settings
 
+@asynccontextmanager
+async def _lifespan(app):
+    """Once a day, rows past their retention period go (storage.purge_expired)."""
+    async def purge_daily():
+        while True:
+            try:
+                purged = await asyncio.to_thread(storage.purge_expired)
+                if any(purged.values()):
+                    print(f"[purge] deleted {purged}", file=sys.stderr)
+            except Exception as error:  # a failed purge must not stop the app
+                print(f"[purge] failed: {error}", file=sys.stderr)
+            await asyncio.sleep(24 * 3600)
+
+    task = asyncio.create_task(purge_daily())
+    yield
+    task.cancel()
+
+
 app = FastAPI(
     title="Student Affairs Chatbot API",
     description="API for querying academic calendar and regulations information",
     version="1.0.0",
+    lifespan=_lifespan,
 )
 
 SESSION_TTL_SECONDS = 30 * 60
