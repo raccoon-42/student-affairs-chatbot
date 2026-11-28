@@ -124,7 +124,9 @@ def _ended_before(metadata: Dict, cutoff: date) -> bool:
 
 def _calendar_status(metadata: Dict, today: date) -> str:
     """Deterministic past/upcoming tag for a calendar event, computed
-    against today's date — date comparison never reaches the model."""
+    against today's date — date comparison never reaches the model, and
+    neither does counting days: left to count, it called a deadline five
+    days away "6 gün"."""
     dates = _event_dates(metadata)
     if dates is None:
         return ""
@@ -132,8 +134,11 @@ def _calendar_status(metadata: Dict, today: date) -> str:
     if end_day < today:
         return "(DURUM: geçti)"
     if start_day > today:
-        return "(DURUM: gelecekte, henüz geçmedi)"
-    return "(DURUM: şu an devam ediyor)"
+        days = (start_day - today).days
+        return f"(DURUM: gelecekte, henüz geçmedi; {'yarın' if days == 1 else f'{days} gün sonra'})"
+    if end_day == today:
+        return "(DURUM: şu an devam ediyor; bugün son gün)"
+    return f"(DURUM: şu an devam ediyor; son güne {(end_day - today).days} gün)"
 
 
 _MONTHS = ["Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos",

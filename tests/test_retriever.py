@@ -546,9 +546,26 @@ def test_dates_in_guide_text_get_the_calendars_status():
 
     assert "17 Mart 2026 - 02 Nisan 2026 (DURUM: geçti) (saat" in text
     assert "02 Nisan 2026’dan (DURUM: geçti) sonra" in text
-    assert "15 Mayıs 2027 (DURUM: gelecekte, henüz geçmedi)" in text
+    assert "15 Mayıs 2027 (DURUM: gelecekte, henüz geçmedi; 169 gün sonra)" in text
     assert "15 Temmuz 2016 darbe" in text  # a reference years back, not a deadline
     assert "Yonerge-14.04.2026.pdf" in text  # numbers in a link stay as they are
 
     during = Retriever(store, FakeEmbedder(), today=lambda: date(2026, 3, 20))
-    assert "02 Nisan 2026 (DURUM: şu an devam ediyor)" in during.retrieve_guides("sınav")[0]["text"]
+    assert ("02 Nisan 2026 (DURUM: şu an devam ediyor; son güne 13 gün)"
+            in during.retrieve_guides("sınav")[0]["text"])
+
+
+def test_the_status_counts_the_days_so_the_model_doesnt():
+    # on 29 November an answer said a 4 December deadline was "6 gün"
+    # away: the model counted the days itself, one too many
+    from app.retrieval import _calendar_status
+    today = date(2026, 11, 29)
+
+    def status(start, end=None):
+        return _calendar_status({"date1": start, "date2": end or start}, today)
+
+    assert status("2026-12-04") == "(DURUM: gelecekte, henüz geçmedi; 5 gün sonra)"
+    assert status("2026-11-30") == "(DURUM: gelecekte, henüz geçmedi; yarın)"
+    assert status("2026-11-23", "2026-12-04") == "(DURUM: şu an devam ediyor; son güne 5 gün)"
+    assert status("2026-11-29") == "(DURUM: şu an devam ediyor; bugün son gün)"
+    assert status("2026-11-23", "2026-11-28") == "(DURUM: geçti)"
