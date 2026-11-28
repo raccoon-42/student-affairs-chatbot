@@ -11,6 +11,7 @@ Run again whenever the university updates the pages.
 import io
 import json
 import re
+import sys
 
 import requests
 
@@ -131,6 +132,9 @@ def main():
         lines = fetch(source["url"])
         faqs = parse_faq_lines(lines, source["audience"], source["url"])
         print(f"{source['audience']}: {len(faqs)} Q&A pairs")
+        if not faqs:  # a scan or a new layout: writing would drop the audience's FAQ
+            sys.exit(f"FAILED {source['url']}: no Q&A pairs (a scanned PDF, or the layout "
+                     f"changed); nothing written, the old FAQ stays")
         all_faqs.extend(faqs)
 
     OUTPUT_PATH.parent.mkdir(parents=True, exist_ok=True)

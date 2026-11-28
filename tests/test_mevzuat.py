@@ -28,3 +28,15 @@ def test_a_scanned_calendar_is_read_from_the_pdf_and_an_empty_one_is_not_written
         calendar.main()
     assert sent[0][1] == pdf and "taranmış" in sent[0][0]
     assert not (tmp_path / "out").exists()
+
+
+def test_an_faq_source_with_no_pairs_writes_nothing(tmp_path, monkeypatch):
+    from preprocessing.scrapers import faq_scraper
+
+    monkeypatch.setattr(faq_scraper, "SOURCES", [{"url": "https://x/faq.pdf", "format": "pdf",
+                                                  "audience": "lisans"}])
+    monkeypatch.setattr(faq_scraper, "fetch_pdf_lines", lambda url: [""])
+    monkeypatch.setattr(faq_scraper, "OUTPUT_PATH", tmp_path / "faq.json")
+    with pytest.raises(SystemExit, match="old FAQ stays"):
+        faq_scraper.main()
+    assert not (tmp_path / "faq.json").exists()
