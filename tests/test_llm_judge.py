@@ -6,51 +6,83 @@ Run with: pytest -m integration tests/test_llm_judge.py -v
 Each test case is its own test, so one bad answer doesn't hide the rest;
 select one with -k, e.g. -k "ilişik".
 """
+import codecs
 import glob
 import json
 import os
+import re
+import uuid
 
 import pytest
 import requests
 
 from config import settings
+from app.api.api import BROKE_OFF, MESSAGES
+from app.conversation import STAGE_MARKERS
+from app.guardrails import REFUSALS
 from app.llm import OpenRouterLLM
 from tests.evaluators.claude_cli import ClaudeCLI
-from tests.evaluators.llm_judge import RUN_COSTS, LLMJudge, cited_reference, log_failure
+from tests.evaluators.llm_judge import (RUN_COSTS, LLMJudge, cited_reference, log_failure,
+                                        only_case, progress, record_case)
 
 OPENROUTER_MODEL_TO_TEST = settings.OPENROUTER_MODEL
 
 pytestmark = pytest.mark.integration
 
 
-def ask_chatbot(query: str, model_name: str) -> tuple[str, list, dict, list, str]:
-    """Returns (answer, reference entries, usage, citation checks, raw
-    answer): the numbered chunks the model saw, so the judge can verify
-    facts instead of guessing, what the answer call cost, what the checks
-    in app/citations.py and app/links.py changed, and the answer as the
-    model wrote it, before them."""
+def ask_chatbot(query: str, model_name: str, session_id: str = None, on_text=None) -> dict:
+    """The answer and what it was made from: "reference", the numbered
+    chunks the model saw, so the judge can verify facts instead of
+    guessing; "usage", what the answer call cost; "checks", what
+    app/citations.py and app/links.py changed; "raw", the answer as the
+    model wrote it, before them; "sources", what its chips show in the
+    chat. A `session_id` continues that conversation
+    (tests/test_conversations.py).
+
+    The answer comes through /chat/stream, the way students get it;
+    `on_text` sees each piece as it arrives (the review page streams it).
+    "response" is still the answer after the citation checks, as the chat
+    shows it once the stream ends."""
+    session_id = session_id or uuid.uuid4().hex
     # generous but finite: a stalled upstream call should fail this one
     # case, not freeze the whole run (the server retries internally too)
-    response = requests.post(
-        f"{settings.API_URL}/chat",
-        json={"query": query, "model_name": model_name},
-        timeout=300,
-    )
-    response.raise_for_status()
-    body = response.json()
-    entries, usage, checks, raw = [], None, [], None
-    debug = requests.get(
-        f"{settings.API_URL}/chat/debug",
-        params={"session_id": body["session_id"]},
-        timeout=30,
-    )
+    with requests.post(f"{settings.API_URL}/chat/stream", stream=True, timeout=300,
+                       json={"query": query, "model_name": model_name,
+                             "session_id": session_id, "lang": "tr"}) as response:
+        response.raise_for_status()
+        decoder, pieces = codecs.getincrementaldecoder("utf-8")(), []
+        for chunk in [*response.iter_content(chunk_size=None), None]:
+            text = decoder.decode(chunk or b"", final=chunk is None)
+            for marker in STAGE_MARKERS:
+                text = text.replace(marker, "")
+            if text:
+                pieces.append(text)
+                if on_text:
+                    on_text(text)
+    streamed = "".join(pieces)
+    # the stream says a failure in words (status 200): still an error here,
+    # as /chat's 503 was, not an answer for the judge to grade
+    if streamed == MESSAGES["service_unavailable"]["tr"] or streamed.endswith(BROKE_OFF["tr"]):
+        raise RuntimeError(f"the chat stream failed: {streamed[-120:]!r}")
+    reply = {"response": streamed, "session_id": session_id,
+             "reference": [], "usage": None, "checks": [], "raw": None, "sources": []}
+    params = {"session_id": session_id}
+    debug = requests.get(f"{settings.API_URL}/chat/debug", params=params, timeout=30)
     if debug.ok:
-        entries = debug.json().get("reference", [])
-        usage = debug.json().get("usage")
-        checks = [line for line in debug.json().get("debug", [])
-                  if line.startswith(("citations", "markers", "links"))]
-        raw = debug.json().get("raw_answer")
-    return body["response"], entries, usage, checks, raw
+        reply["reference"] = debug.json().get("reference", [])
+        reply["usage"] = debug.json().get("usage")
+        reply["checks"] = [line for line in debug.json().get("debug", [])
+                           if line.startswith(("citations", "markers", "links"))]
+        reply["raw"] = debug.json().get("raw_answer")
+    # a refusal cites nothing, and the session's sources are still the
+    # previous answer's
+    if streamed.strip() not in REFUSALS.values():
+        sources = requests.get(f"{settings.API_URL}/chat/sources", params=params, timeout=30)
+        if sources.ok:
+            # the checked answer: the stream carried the model's own
+            reply["response"] = sources.json().get("answer") or streamed
+            reply["sources"] = sources.json().get("sources", [])
+    return reply
 
 
 def load_test_cases():
@@ -70,7 +102,7 @@ def load_test_cases():
     return all_test_cases
 
 
-TEST_CASES = load_test_cases()
+TEST_CASES = only_case(load_test_cases(), "single")
 
 
 @pytest.fixture(scope="module")
@@ -90,10 +122,16 @@ def test_llm_response(llm_judge, test_case):
     query = test_case["query"]
     expected_response = test_case["expected"]
 
-    response, entries, answer_usage, citation_check, raw_response = ask_chatbot(query, model_name)
+    progress("asking", turn=0, query=query)
+    reply = ask_chatbot(query, model_name,
+                        on_text=lambda text: progress("delta", turn=0, text=text))
+    response, entries, answer_usage = reply["response"], reply["reference"], reply["usage"]
+    progress("answered", turn=0, response=response, sources=reply["sources"])
+    citation_check, raw_response = reply["checks"], reply["raw"]
     reference = cited_reference(response, entries)
     evaluation = llm_judge.evaluate_response(query, response, expected_response,
                                              reference=reference)
+    progress("judged", turn=0, passed=evaluation["score"] == 1, reasoning=evaluation["reasoning"])
     RUN_COSTS["cases"] += 1
     RUN_COSTS["chatbot"] += (answer_usage or {}).get("cost") or 0.0
     RUN_COSTS["judge"] += (evaluation["usage"] or {}).get("cost") or 0.0
@@ -105,6 +143,14 @@ def test_llm_response(llm_judge, test_case):
     print(f"Puan: {evaluation['score']}")
     print(f"Mantık yürütme: {evaluation['reasoning']}")
 
+    record_case({
+        "suite": "single", "category": test_case["category"],
+        "description": test_case["description"], "session_id": reply["session_id"],
+        "chat_model": model_name, "judge_model": settings.JUDGE_MODEL,
+        "turns": [{"query": query, "response": response, "sources": reply["sources"],
+                   "passed": evaluation["score"] == 1, "reasoning": evaluation["reasoning"],
+                   "expected": expected_response, "cited_reference": reference}],
+    })
     if evaluation["score"] != 1:
         RUN_COSTS["failed"] += 1
         log_failure({

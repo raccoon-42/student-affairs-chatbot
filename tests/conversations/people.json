@@ -1,0 +1,23 @@
+[
+  {
+    "description": "Furkan hocalar: bir ad, ikinci adı Furkan olan biri, onun maili, sonra başka bir hoca",
+    "turns": [
+      {
+        "query": "furkan hoca kimdir",
+        "expected": "Furkan adını taşıyan üç kişiyi sayar: Furkan Eren Uzyıldırım (Dr.), Furkan Zeki Türkzeybek ve Nuri Furkan Pala (araştırma görevlileri). 'İki kişi var' DEMEZ, Nuri Furkan Pala'yı atlamaz."
+      },
+      {
+        "query": "nuri furkan pala ne çalışıyor",
+        "expected": "Nuri Furkan Pala'nın çalışma alanlarını verir: kriptografi ve sayısal sayılar teorisi (computational number theory); Bilgisayar Mühendisliği'nde araştırma görevlisi olduğunu söyleyebilir. Soruyu konu dışı diye REDDETMEZ."
+      },
+      {
+        "query": "maili ne",
+        "expected": "Önceki mesajdaki Nuri Furkan Pala'nın e-postasını verir: nuripala@iyte.edu.tr. Başka bir Furkan'ın e-postasını vermez."
+      },
+      {
+        "query": "selma tekir'in ofisi nerede",
+        "expected": "Konunun Selma Tekir'e geçtiğini anlar ve ofisinin 014 olduğunu söyler; Nuri Furkan Pala'nın ofisini (109) vermez."
+      }
+    ]
+  }
+]

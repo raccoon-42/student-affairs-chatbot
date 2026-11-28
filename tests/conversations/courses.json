@@ -1,0 +1,23 @@
+[
+  {
+    "description": "Dersler: önkoşul, 'peki 322?', kredi, sonra verimizde olmayan bölüm",
+    "turns": [
+      {
+        "query": "ceng 311 önkoşulu ne",
+        "expected": "Önkoşulun CENG 214 olduğunu söyler."
+      },
+      {
+        "query": "peki 322?",
+        "expected": "Sorunun CENG 322'nin önkoşulu olduğunu anlar; CENG 322 (Operating Systems) için katalogda önkoşul belirtilmediğini söyler. CENG 311'in önkoşulunu CENG 322'ninmiş gibi sunmaz."
+      },
+      {
+        "query": "kaç kredi",
+        "expected": "Son konuşulan ders CENG 322'nin 4 kredi ve 8 AKTS olduğunu söyler; başka bir kredi değeri uydurmaz."
+      },
+      {
+        "query": "makine mühendisliği dersleri neler",
+        "expected": "Makine Mühendisliği ders kataloğunun elindeki verilerde OLMADIĞINI söyler; Bilgisayar Mühendisliği derslerini makine mühendisliği dersi gibi sunmaz, ders uydurmaz."
+      }
+    ]
+  }
+]

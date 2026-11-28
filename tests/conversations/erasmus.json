@@ -1,0 +1,27 @@
+[
+  {
+    "description": "Erasmus: başvuru, bölümün anlaşmaları, koordinatör, belgeler, form",
+    "turns": [
+      {
+        "query": "erasmus başvurusu nasıl yapılıyor",
+        "expected": "Başvuruların Ulusal Ajans'ın Turna portalından e-Devlet ile online yapıldığını söyler. Referanstaki son başvuru dönemi 17 Mart – 2 Nisan 2026 geçtiği için geçtiğini belirtir; yaklaşan gibi sunmaz."
+      },
+      {
+        "query": "bilgisayar mühendisliği okuyorum, hangi üniversitelere gidebilirim",
+        "expected": "Bilgisayar Mühendisliği'nin anlaşmalı üniversitelerinden birkaçını ülkesiyle sayar (örn. Universität Heidelberg, Universität Bonn, TU Kaiserslautern, Politechnika Gdanska, University of Piraeus); listede olmayan üniversite uydurmaz."
+      },
+      {
+        "query": "bölüm koordinatörü kim",
+        "expected": "Bilgisayar Mühendisliği Erasmus koordinatörünün Dr. Burak Galip Aslan (burakaslan@iyte.edu.tr) olduğunu söyler."
+      },
+      {
+        "query": "gitmeden önce hangi belgeler lazım",
+        "expected": "UİO'nun hareketlilik belgelerinden birkaçını sayar: pasaport, kabul mektubu, Online Learning Agreement, Recognition Sheet (ders denklik formu), seyahat sağlık sigortası, vize. Listede olmayan belge uydurmaz."
+      },
+      {
+        "query": "başvuru formunu nereden indiririm",
+        "expected": "İndirilecek bir Erasmus başvuru formu olmadığını, başvurunun Turna portalından e-Devlet ile online yapıldığını kaynak işaretiyle söyler. Form uydurmaz, ilgisiz bir formu Erasmus formu diye önermez."
+      }
+    ]
+  }
+]
