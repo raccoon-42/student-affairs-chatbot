@@ -40,7 +40,7 @@
     #windows, #kinds, #ratings, #views { display: flex; gap: 0.3rem; flex-wrap: wrap; }
     #kinds, #ratings { margin-bottom: 1rem; }
     #views { margin-bottom: 1.25rem; }
-    #windows button, #kinds button, #ratings button, #views button {
+    #windows button, #kinds button, #ratings button, #views button, #views a {
       font: inherit;
       font-size: 0.8rem;
       color: var(--muted);
@@ -50,7 +50,9 @@
       padding: 0.25rem 0.75rem;
       cursor: pointer;
     }
-    #windows button:hover, #kinds button:hover, #ratings button:hover, #views button:hover {
+    #views a { text-decoration: none; }
+    #windows button:hover, #kinds button:hover, #ratings button:hover, #views button:hover,
+    #views a:hover {
       color: var(--text);
     }
     #windows button.active, #kinds button.active, #ratings button.active, #views button.active {
@@ -123,6 +125,7 @@
     <button data-view="usage" class="active">Usage</button>
     <button data-view="feedback">Feedback</button>
     <button data-view="questions">Questions</button>
+    <a href="review.html">Eval review</a>
   </nav>
   <header>
     <h1 id="heading">Usage<small>model spend per person</small></h1>
