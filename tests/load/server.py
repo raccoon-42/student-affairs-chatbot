@@ -1,0 +1,138 @@
+"""The app for a load test: everything real except the paid calls.
+
+    uv run uvicorn --factory tests.load.server:build_app --port 8001
+
+The LLM (gate, rewrite, answer, title) and the query embedding are fakes
+that reply after real-looking delays: under load, a slow answer is what
+holds a stream, and its thread, open. FastAPI, the streams, SQLite and
+Qdrant are the real ones. The app gets a fresh database of its own
+(data/loadtest/app.db) with LOADTEST_USERS signed-in students, whose
+session tokens go to data/loadtest/tokens.json for the locustfile.
+"""
+import json
+import os
+import time
+import zlib
+from functools import lru_cache
+from pathlib import Path
+
+from app import auth, storage
+from app.conversation import REWRITE_PROMPT, TITLE_PROMPT
+from app.guardrails import GATE_PROMPT_TEMPLATE
+from config import settings
+
+RUN_DIR = Path(__file__).resolve().parents[2] / "data" / "loadtest"
+
+# seconds, each overridable per run (LOADTEST_FIRST_TOKEN=3); guesses
+# until production's log rows ("llm 6.10s first token 1.40s") give real ones
+DELAYS = {name: float(os.getenv(f"LOADTEST_{name.upper()}", default))
+          for name, default in (("gate", 0.5), ("rewrite", 0.7), ("embed", 0.3),
+                                ("first_token", 1.5), ("token", 0.02), ("title", 0.5))}
+USAGE = {"prompt_tokens": 2000, "completion_tokens": 300, "cost": 0.0,
+         "cached_tokens": 0, "cache_write_tokens": 0}
+
+
+def _first_line(template):
+    return template.split("\n", 1)[0]
+
+
+class FakeLLM:
+    """The models' replies after the models' delays, for free. Which call
+    it is shows in the prompt: each starts with its template's first line."""
+
+    ANSWER = " ".join(["Bu bir yük testi cevabıdır, gerçek bir model yazmadı."] * 30) + " [1]"
+
+    def __init__(self, delays=None):
+        self._delays = delays or DELAYS
+
+    def chat(self, model, messages):
+        return self.chat_with_usage(model, messages)[0]
+
+    def chat_with_usage(self, model, messages, max_tokens=None):
+        prompt = messages[-1]["content"]
+        prompt = prompt if isinstance(prompt, str) else ""
+        if prompt.startswith(_first_line(GATE_PROMPT_TEMPLATE)):
+            return self._after("gate", "evet")
+        if prompt.startswith(_first_line(REWRITE_PROMPT)):
+            # a question other than the student's, so both are searched, as
+            # for most real rewrites
+            question = prompt.rsplit("Son mesaj:", 1)[-1].strip()
+            return self._after("rewrite", f"{question} hakkında bilgi")
+        if prompt.startswith(_first_line(TITLE_PROMPT)):
+            return self._after("title", "Yük testi sohbeti")
+        # the answer, not streamed (POST /chat)
+        time.sleep(self._delays["first_token"] + self._delays["token"] * len(self.ANSWER.split()))
+        return self.ANSWER, dict(USAGE)
+
+    def _after(self, call, reply):
+        time.sleep(self._delays[call])
+        return reply, dict(USAGE)
+
+    def chat_stream(self, model, messages):
+        time.sleep(self._delays["first_token"])
+        for word in self.ANSWER.split():
+            yield word + " "
+            time.sleep(self._delays["token"])
+        return dict(USAGE)
+
+
+class FakeEmbedder:
+    """Query vectors taken from the index itself: a question gets a real
+    chunk's vector, so each search ranks and fuses as for a real one."""
+
+    def __init__(self, vectors, delay=None):
+        self._vectors = vectors
+        self._delay = DELAYS["embed"] if delay is None else delay
+
+    def embed_query(self, text):
+        time.sleep(self._delay)
+        return self._vectors[zlib.crc32(text.encode()) % len(self._vectors)]
+
+
+def index_vectors(client, per_collection=50):
+    """Dense vectors of the first chunks of every collection; a collection
+    with question vectors too returns them by name, the dense one as ""."""
+    vectors = []
+    for collection in client.get_collections().collections:
+        points, _ = client.scroll(collection.name, limit=per_collection, with_vectors=True)
+        for point in points:
+            vector = point.vector.get("") if isinstance(point.vector, dict) else point.vector
+            if vector:
+                vectors.append(vector)
+    if not vectors:
+        raise SystemExit("Qdrant has no indexed chunks: index the corpora first")
+    return vectors
+
+
+def seed(count, run_dir=RUN_DIR):
+    """`count` signed-in undergraduates in a fresh database, exempt from
+    the rate limits (a simulated student asks more often than one may);
+    their session tokens, also written to tokens.json."""
+    run_dir.mkdir(parents=True, exist_ok=True)
+    settings.DB_PATH = str(run_dir / "app.db")
+    Path(settings.DB_PATH).unlink(missing_ok=True)  # each run starts empty
+    tokens, emails = [], set()
+    for i in range(count):
+        email = f"student{i}@loadtest.invalid"
+        tokens.append(auth.sessions.create({"email": email, "name": f"Student {i}",
+                                            "picture": "", "member": False}))
+        storage.set_education_type(email, "lisans")
+        emails.add(email)
+    settings.RATELIMIT_EXEMPT = settings.RATELIMIT_EXEMPT | emails
+    (run_dir / "tokens.json").write_text(json.dumps(tokens))
+    return tokens
+
+
+def build_app():
+    # read when an adapter is made: a call the fakes miss fails, unbilled
+    settings.OPENROUTER_API_KEY = "loadtest-offline"
+    tokens = seed(int(os.getenv("LOADTEST_USERS", "300")))
+
+    from app.api import api
+    from app.retrieval import QdrantVectorStore, Retriever, qdrant_client
+    llm = FakeLLM()
+    retriever = Retriever(QdrantVectorStore(), FakeEmbedder(index_vectors(qdrant_client())))
+    api._backend = lru_cache(
+        lambda name: (llm, retriever, settings.OPENROUTER_MODEL, settings.GUARD_MODEL))
+    print(f"[loadtest] {len(tokens)} students in {settings.DB_PATH}, delays {DELAYS}")
+    return api.app
