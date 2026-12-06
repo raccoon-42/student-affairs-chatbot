@@ -10,7 +10,6 @@ import codecs
 import glob
 import json
 import os
-import re
 import uuid
 
 import pytest

@@ -114,7 +114,8 @@ def test_run_again_starts_that_case_alone_once_at_a_time(tmp_path, monkeypatch):
     monkeypatch.setattr(api.subprocess, "Popen", FakeJob)
     monkeypatch.setattr(api, "_RERUNS", {})
     monkeypatch.setattr(api, "_can_rerun", lambda: True)
-    rerun = lambda: client.post("/admin/evals/2026-11-28T10-00-00/rerun", json={"session_id": "s2"})
+    def rerun():
+        return client.post("/admin/evals/2026-11-28T10-00-00/rerun", json={"session_id": "s2"})
     assert rerun().status_code == 200
     [job] = FakeJob.started
     assert job.command[-1] == "tests/test_conversations.py"
