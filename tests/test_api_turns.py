@@ -1,5 +1,6 @@
 """One chat turn through the API, with fakes on both seams: what a turn
 leaves behind when it fails, is stopped or overlaps another."""
+import anyio
 from fastapi.testclient import TestClient
 
 from app import auth
@@ -52,10 +53,14 @@ def test_a_stopped_stream_leaves_no_trace_and_still_counts_its_calls(monkeypatch
     monkeypatch.setattr(api, "StreamingResponse", lambda body, **kwargs: body)
     make_client(monkeypatch)
     body = api._stream_chat(anonymous_request(), "final ne zaman", "stopped", None, None)
-    for token in body:
-        if token not in api.STAGE_MARKERS:
-            break
-    body.close()
+
+    async def stop_after_the_first_token():
+        async for token in body:
+            if token not in api.STAGE_MARKERS:
+                break
+        await body.aclose()
+
+    anyio.run(stop_after_the_first_token)
     conversation = api._sessions[("openrouter", "stopped")][0]
     assert [m["role"] for m in conversation._messages] in ([], ["system"])
     assert logged == ["testclient"]
@@ -139,11 +144,16 @@ def test_a_conversation_deleted_while_its_answer_streams_stays_deleted(monkeypat
 
     body = api._stream_chat(anonymous_request(), "ikinci", "gone", None,
                             client.cookies["auth_token"])
-    for token in body:
-        if token not in api.STAGE_MARKERS:
-            break  # the answer is streaming
-    storage.delete_conversation("gone", "ali@gmail.com")
-    list(body)  # the answer finishes and the turn is saved
+
+    async def delete_mid_answer():
+        async for token in body:
+            if token not in api.STAGE_MARKERS:
+                break  # the answer is streaming
+        storage.delete_conversation("gone", "ali@gmail.com")
+        async for _ in body:  # the answer finishes and the turn is saved
+            pass
+
+    anyio.run(delete_mid_answer)
     assert saved  # the save ran
     assert storage.conversation_owner("gone") is None
 

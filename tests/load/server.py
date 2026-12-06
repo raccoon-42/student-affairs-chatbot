@@ -16,6 +16,8 @@ import zlib
 from functools import lru_cache
 from pathlib import Path
 
+import anyio
+
 from app import auth, storage
 from app.conversation import REWRITE_PROMPT, TITLE_PROMPT
 from app.guardrails import GATE_PROMPT_TEMPLATE
@@ -84,6 +86,15 @@ class FakeLLM:
             yield word + " "
             time.sleep(self._delays["token"])
         return dict(USAGE)
+
+    async def chat_stream_async(self, model, messages):
+        # what the API streams with: waits on the event loop, like the
+        # real adapter's async stream
+        await anyio.sleep(self._delays["first_token"])
+        for word in self.ANSWER.split():
+            yield word + " "
+            await anyio.sleep(self._delays["token"])
+        yield dict(USAGE)
 
 
 class FakeEmbedder:
