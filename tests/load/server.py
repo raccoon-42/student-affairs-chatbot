@@ -35,6 +35,7 @@ RUN_DIR = Path(os.getenv("LOADTEST_DIR") or Path(__file__).resolve().parents[2] 
 DELAYS = {name: float(os.getenv(f"LOADTEST_{name.upper()}", default))
           for name, default in (("gate", 0.9), ("rewrite", 0.9), ("embed", 0.5),
                                 ("first_token", 0.9), ("token", 0.004), ("title", 0.9))}
+WORDS_PER_PIECE = 4
 USAGE = {"prompt_tokens": 2000, "completion_tokens": 300, "cost": 0.0,
          "cached_tokens": 0, "cache_write_tokens": 0}
 # Real rewrites give the student's words back for 58% of questions (196 of
@@ -85,20 +86,28 @@ class FakeLLM:
         time.sleep(self._delays[call])
         return reply, dict(USAGE)
 
+    def _pieces(self):
+        # a real answer streams in pieces of 4-5 tokens (61 for 285 tokens,
+        # 2026-12-06); one word per piece sent 4.5x as many and overstated
+        # the streaming work per answer
+        words = self.ANSWER.split()
+        return [" ".join(words[i:i + WORDS_PER_PIECE]) + " "
+                for i in range(0, len(words), WORDS_PER_PIECE)]
+
     def chat_stream(self, model, messages):
         time.sleep(self._delays["first_token"])
-        for word in self.ANSWER.split():
-            yield word + " "
-            time.sleep(self._delays["token"])
+        for piece in self._pieces():
+            yield piece
+            time.sleep(self._delays["token"] * WORDS_PER_PIECE)
         return dict(USAGE)
 
     async def chat_stream_async(self, model, messages):
         # what the API streams with: waits on the event loop, like the
         # real adapter's async stream
         await anyio.sleep(self._delays["first_token"])
-        for word in self.ANSWER.split():
-            yield word + " "
-            await anyio.sleep(self._delays["token"])
+        for piece in self._pieces():
+            yield piece
+            await anyio.sleep(self._delays["token"] * WORDS_PER_PIECE)
         yield dict(USAGE)
 
 
