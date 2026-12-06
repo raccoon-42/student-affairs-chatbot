@@ -7,7 +7,7 @@
 
 # İyteBot
 
-[![tests](https://github.com/raccoon-42/student-affairs-chatbot/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/raccoon-42/student-affairs-chatbot/actions/workflows/tests.yml)
+[![ci](https://github.com/raccoon-42/student-affairs-chatbot/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/raccoon-42/student-affairs-chatbot/actions/workflows/ci.yml)
 ![python](https://img.shields.io/badge/python-3.11%2B-3776AB)
 [![license](https://img.shields.io/badge/license-CC%20BY--NC%204.0-lightgrey)](LICENSE)
 
@@ -64,9 +64,13 @@ On a fresh clone, `check-updates` indexes everything on first start:
 ```bash
 uv sync
 uv run pytest                                            # offline tests
+uv run ruff check                                        # lint
 ./scripts/dev.sh                                         # qdrant + api, http://localhost:8000
 uv run python -m preprocessing.check_updates --dry-run   # what changed upstream
 ```
+
+Every pull request must pass four CI checks: pytest, ruff, a docker build
+and pip-audit (`.github/workflows/ci.yml`).
 
 The LLM judge grades answers against `tests/test_cases/*.json`. It needs
 the stack running and costs money:
