@@ -6,7 +6,7 @@ The LLM (gate, rewrite, answer, title) and the query embedding are fakes
 that reply after real-looking delays: under load, a slow answer is what
 holds a stream, and its thread, open. FastAPI, the streams, SQLite and
 Qdrant are the real ones. The app gets a fresh database of its own
-(data/loadtest/app.db) with LOADTEST_USERS signed-in students, whose
+(data/loadtest/app.db, or LOADTEST_DIR) with LOADTEST_USERS signed-in students, whose
 session tokens go to data/loadtest/tokens.json for the locustfile.
 """
 import json
@@ -23,7 +23,9 @@ from app.conversation import REWRITE_PROMPT, TITLE_PROMPT
 from app.guardrails import GATE_PROMPT_TEMPLATE
 from config import settings
 
-RUN_DIR = Path(__file__).resolve().parents[2] / "data" / "loadtest"
+# a run's own folder: two servers on one folder deleted each other's
+# database ("database disk image is malformed")
+RUN_DIR = Path(os.getenv("LOADTEST_DIR") or Path(__file__).resolve().parents[2] / "data" / "loadtest")
 
 # seconds, each overridable per run (LOADTEST_FIRST_TOKEN=3): medians of
 # 10 real eval questions through the real pipeline (2026-12-06, Haiku 5.5

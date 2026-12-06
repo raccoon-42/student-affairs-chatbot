@@ -9,6 +9,7 @@ token" and "full answer".
 """
 import itertools
 import json
+import os
 import random
 import time
 import uuid
@@ -18,7 +19,9 @@ from locust import HttpUser, between, task
 from requests.exceptions import RequestException
 
 ROOT = Path(__file__).resolve().parents[2]
-TOKENS = json.loads((ROOT / "data" / "loadtest" / "tokens.json").read_text())
+# the server's run folder (LOADTEST_DIR), where it wrote the tokens
+TOKENS = json.loads((Path(os.getenv("LOADTEST_DIR") or ROOT / "data" / "loadtest")
+                     / "tokens.json").read_text())
 QUESTIONS = sorted({case["query"]
                     for name in ("core", "faq", "synthetic")
                     for case in json.loads((ROOT / "tests" / "data" / "retrieval_eval"
