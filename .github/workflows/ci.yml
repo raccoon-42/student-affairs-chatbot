@@ -1,0 +1,56 @@
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      # setup-uv publishes no floating major tags since v8: pin the release
+      - uses: astral-sh/setup-uv@v10.4.0
+        with:
+          python-version: "3.13"
+      # --locked fails the build if uv.lock drifted from pyproject.toml
+      - run: uv sync --locked
+      # pytest.ini deselects the integration marker, so this needs no
+      # services, no network and no API keys
+      - run: uv run pytest -q
+
+  ruff:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.0
+      # the version the code is checked with locally, pinned: a new
+      # release's rules can't fail a PR that changed nothing
+      - run: uvx ruff@0.17.6 check .
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      # the image production runs (amd64, deploy/ship.sh), built but not
+      # pushed: a broken Dockerfile shows here, not at deploy
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/amd64
+          push: false
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.0
+      # known vulnerabilities in what production installs (no dev
+      # dependencies); the export pins every package with its hashes, so
+      # pip-audit checks them as they are, without installing anything
+      - run: uv export --locked --no-dev --no-emit-project --format requirements-txt > requirements.txt
+      - run: uvx pip-audit@2.10.1 --strict --no-deps --disable-pip -r requirements.txt
