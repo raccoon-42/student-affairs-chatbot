@@ -29,9 +29,12 @@ from app.retrieval import default_retriever
 from config import settings
 
 # Worker threads for plain def endpoints and answer streams: a stream holds
-# one while it waits for its next token. anyio's default of 40 ran short
-# with 50 students asking at once (full answer 10.9 s, 9.8 s with 100).
-WORKER_THREADS = 100
+# one while it waits for its next token. 100 cut a 50-student burst's full
+# answer from 10.9 s to 9.8 s, but every thread counts toward the api
+# container's pids_limit (256, docker-compose.prod.yml), which 50 students
+# nearly reached already (253 threads). anyio's 40 until the threads each
+# question starts fit within it.
+WORKER_THREADS = 40
 
 
 @asynccontextmanager
