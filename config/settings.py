@@ -20,6 +20,12 @@ QDRANT_URL = os.getenv("QDRANT_URL", "http://localhost:6333")
 # sent to Qdrant as its api-key; the server in docker-compose.yml requires
 # it. Unset sends none (a server without a key, the tests' in-memory one)
 QDRANT_API_KEY = os.getenv("QDRANT_API_KEY") or None
+# gRPC to Qdrant: vectors as binary, not JSON text, 29% less CPU per search
+# (docs/adr/0032). Off by default: the compose files turn it on, where the
+# api reaches Qdrant's gRPC port on their network; a dev server on the host
+# needs that port published first
+QDRANT_GRPC = os.getenv("QDRANT_GRPC", "").lower() in ("1", "true", "yes")
+QDRANT_GRPC_PORT = int(os.getenv("QDRANT_GRPC_PORT", "6334"))
 # qdrant-client warns at every client made with a key over plain http, so
 # each vectorizer run of a corpus check printed it. Silenced only where http
 # stays on this machine or the compose network; elsewhere it still warns

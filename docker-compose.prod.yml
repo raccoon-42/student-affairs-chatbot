@@ -41,6 +41,7 @@ services:
     env_file: .env
     environment:
       QDRANT_URL: http://qdrant:6333
+      QDRANT_GRPC: "1"  # binary vectors, less CPU (config/settings.py)
       # here, not the key file beside the database: a copy of data/ must
       # not carry what turns its pseudonyms back into emails
       PSEUDONYM_KEY: ${PSEUDONYM_KEY:?set PSEUDONYM_KEY in .env}
