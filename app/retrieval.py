@@ -188,11 +188,21 @@ def qdrant_client(url=None, **kwargs):
     a new connection, and under parallel load Docker Desktop dropped some:
     4 and 8 of 3000 requests ("Bad file descriptor", timeouts), 0 and 0
     kept alive, 2.5x faster. On the compose network (host "qdrant") it was
-    on already."""
+    on already.
+
+    At most QDRANT_CONNECTIONS open, all kept alive; past that a search
+    waits for a free one. Unbounded, 50 students asking at once (nine
+    searches each) opened 176 sockets and the server ran out of file
+    handles ("Too many open files")."""
     import httpx  # qdrant-client's own HTTP client
     from qdrant_client import QdrantClient
+    limits = httpx.Limits(max_connections=QDRANT_CONNECTIONS,
+                          max_keepalive_connections=QDRANT_CONNECTIONS)
     return QdrantClient(url or settings.QDRANT_URL, api_key=settings.QDRANT_API_KEY,
-                        limits=httpx.Limits(max_keepalive_connections=32), **kwargs)
+                        limits=limits, **kwargs)
+
+
+QDRANT_CONNECTIONS = 32
 
 
 class QdrantVectorStore:
@@ -204,13 +214,20 @@ class QdrantVectorStore:
         self._questions = {}  # collection -> (has question vectors, checked at)
         self._model_ok = set()  # collections not embedded with another model
         self._model_lock = threading.Lock()  # nine searches start at once
+        self._client_lock = threading.Lock()
+
+    def _connect(self):
+        # nine searches start at once: one client, and one connection pool,
+        # between them instead of one each
+        with self._client_lock:
+            if self._client is None:
+                self._client = qdrant_client(self._url)
 
     def search(self, collection: str, vector: List[float], limit: int,
                filters: Optional[Dict[str, str]] = None,
                lexical: Optional[str] = None,
                rrf_k: Optional[int] = None, also=()) -> List[Hit]:
-        if self._client is None:
-            self._client = qdrant_client(self._url)
+        self._connect()
 
         from qdrant_client.http.models import (Filter, FieldCondition, MatchAny, MatchValue,
                                                Prefetch, Rrf, RrfQuery, TextQuery)
@@ -268,8 +285,7 @@ class QdrantVectorStore:
         closest question where the chunks carry question vectors. Unlike
         search()'s fused scores these compare across collections: all are
         embedded by one model. None when the collection doesn't exist."""
-        if self._client is None:
-            self._client = qdrant_client(self._url)
+        self._connect()
         from qdrant_client.http.models import QueryRequest
 
         if not self._read(self._client.collection_exists, collection):

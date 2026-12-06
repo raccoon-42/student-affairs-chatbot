@@ -439,3 +439,36 @@ def test_the_client_keeps_its_connections_on_this_machine_too(monkeypatch):
     monkeypatch.setattr(settings, "QDRANT_API_KEY", None)  # no key over http, no warning
     client = qdrant_client("http://localhost:6333")
     assert client._client._rest_args["limits"].max_keepalive_connections > 0
+
+
+def test_the_client_opens_a_bounded_number_of_connections(monkeypatch):
+    # unbounded, 50 students asking at once opened 176 sockets and the
+    # server ran out of file handles
+    from app.retrieval import QDRANT_CONNECTIONS, qdrant_client
+    from config import settings
+    monkeypatch.setattr(settings, "QDRANT_API_KEY", None)
+    limits = qdrant_client("http://localhost:6333")._client._rest_args["limits"]
+    assert limits.max_connections == QDRANT_CONNECTIONS == limits.max_keepalive_connections
+
+
+def test_searches_starting_together_share_one_client(monkeypatch):
+    # each made its own client, and its own connection pool, on first use
+    import threading
+    import time
+
+    from app import retrieval
+    made = []
+
+    def slow_client(url):
+        time.sleep(0.01)  # wide enough for the others to arrive
+        made.append(url)
+        return object()
+
+    monkeypatch.setattr(retrieval, "qdrant_client", slow_client)
+    store = QdrantVectorStore(url="http://localhost:6333")
+    threads = [threading.Thread(target=store._connect) for _ in range(9)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert len(made) == 1
