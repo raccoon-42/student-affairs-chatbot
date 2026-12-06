@@ -45,6 +45,51 @@ Try it before there is a domain (local dev server stopped, same port):
 `deploy/ship.sh`. `data/`, `preprocessing/data/` and the Qdrant volume
 survive it.
 
+## Backups
+
+```
+02:30 server: backup.py ──> /srv/iytebot/backups (14 days) ──05:00 rsync──> ari
+```
+
+Each night `deploy/backup.py` (installed by `ship.sh`) copies the
+database with SQLite's backup, checks it and gzips it: about a fifth of
+the database a copy. Qdrant and the corpora aren't in it: re-indexing
+rebuilds them. `.env` belongs in a password manager.
+
+Once, on the server:
+
+```bash
+sudo install -d -o ali -g ali -m 700 /srv/iytebot/backups
+crontab -e   # after adding a daily check on healthchecks.io:
+30 2 * * * HC_PING_URL=https://hc-ping.com/<uuid> /usr/bin/python3 /srv/iytebot/backup.py
+```
+
+Once, on ari (a key that can only read that folder; ari's
+`~/.ssh/config` needs a `pafta` entry like the Mac's):
+
+```bash
+mkdir -p -m 700 ~/backups/iytebot   # rsync makes only the last folder
+ssh-keygen -t ed25519 -N "" -f ~/.ssh/iytebot_backups
+# appended on the server to ~/.ssh/authorized_keys:
+#   command="rrsync -ro /srv/iytebot/backups",restrict <the .pub line>
+crontab -e
+0 5 * * * rsync -a --delete -e "ssh -i ~/.ssh/iytebot_backups" pafta: ~/backups/iytebot/
+```
+
+`--delete`: ari keeps the same 14 days, so deleted data leaves both.
+
+Restore:
+
+```bash
+cd /srv/iytebot && sudo docker compose stop api
+mv data/app.db data/app.db.before-restore
+gunzip -c backups/app-<date>.db.gz > data/app.db
+sudo docker compose start api
+```
+
+After the first night, try one on a copy:
+`gunzip -c backups/app-<date>.db.gz > /tmp/drill.db && sqlite3 /tmp/drill.db 'PRAGMA integrity_check; SELECT count(*) FROM messages' && rm /tmp/drill.db`
+
 ## When there is a domain
 
 1. DNS: an A record for the domain to `185.8.131.215`.

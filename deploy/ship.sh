@@ -9,9 +9,11 @@ cd "$(dirname "$0")/.."
 docker buildx build --platform linux/amd64 -t iytebot:latest --load .
 docker save iytebot:latest | gzip | ssh pafta 'mkdir -p ~/deploy && cat > ~/deploy/iytebot.tar.gz'
 scp -q docker-compose.prod.yml pafta:deploy/iytebot-compose.yaml
+scp -q deploy/backup.py pafta:deploy/iytebot-backup.py
 ssh -t pafta 'set -e
   sudo docker load -i ~/deploy/iytebot.tar.gz
   sudo install -m 644 ~/deploy/iytebot-compose.yaml /srv/iytebot/compose.yaml
-  rm ~/deploy/iytebot.tar.gz ~/deploy/iytebot-compose.yaml
+  sudo install -m 755 ~/deploy/iytebot-backup.py /srv/iytebot/backup.py
+  rm ~/deploy/iytebot.tar.gz ~/deploy/iytebot-compose.yaml ~/deploy/iytebot-backup.py
   cd /srv/iytebot && sudo docker compose up -d
   sudo docker image prune -f >/dev/null'
