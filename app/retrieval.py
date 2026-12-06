@@ -199,6 +199,10 @@ def qdrant_client(url=None, **kwargs):
     from qdrant_client import QdrantClient
     limits = httpx.Limits(max_connections=QDRANT_CONNECTIONS,
                           max_keepalive_connections=QDRANT_CONNECTIONS)
+    if settings.QDRANT_GRPC:
+        # one HTTP/2 connection carries every request at once; calls gRPC
+        # doesn't have still go over REST, within the limits above
+        kwargs = {"prefer_grpc": True, "grpc_port": settings.QDRANT_GRPC_PORT, **kwargs}
     return QdrantClient(url or settings.QDRANT_URL, api_key=settings.QDRANT_API_KEY,
                         limits=limits, **kwargs)
 
