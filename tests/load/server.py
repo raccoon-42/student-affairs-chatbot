@@ -30,6 +30,17 @@ DELAYS = {name: float(os.getenv(f"LOADTEST_{name.upper()}", default))
                                 ("first_token", 1.5), ("token", 0.02), ("title", 0.5))}
 USAGE = {"prompt_tokens": 2000, "completion_tokens": 300, "cost": 0.0,
          "cached_tokens": 0, "cache_write_tokens": 0}
+# Real rewrites give the student's words back for 58% of questions (196 of
+# 340 on the eval, docs/adr/0014); only a changed question is gated and
+# searched a second time. Always changing it sent Qdrant 2 searches per
+# question instead of about 1.42.
+KEEPS_WORDS = 0.58
+
+
+def keeps_words(question):
+    """Whether the fake rewrite gives this question back unchanged: the
+    same answer for the same question, KEEPS_WORDS of them in all."""
+    return zlib.crc32(question.encode()) % 100 < KEEPS_WORDS * 100
 
 
 def _first_line(template):
@@ -54,10 +65,9 @@ class FakeLLM:
         if prompt.startswith(_first_line(GATE_PROMPT_TEMPLATE)):
             return self._after("gate", "evet")
         if prompt.startswith(_first_line(REWRITE_PROMPT)):
-            # a question other than the student's, so both are searched, as
-            # for most real rewrites
             question = prompt.rsplit("Son mesaj:", 1)[-1].strip()
-            return self._after("rewrite", f"{question} hakkında bilgi")
+            return self._after("rewrite", question if keeps_words(question)
+                               else f"{question} hakkında bilgi")
         if prompt.startswith(_first_line(TITLE_PROMPT)):
             return self._after("title", "Yük testi sohbeti")
         # the answer, not streamed (POST /chat)
