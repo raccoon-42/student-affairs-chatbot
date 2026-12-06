@@ -286,6 +286,11 @@ class QdrantVectorStore:
                 prefetch=prefetch,
                 query=RrfQuery(rrf=Rrf(k=rrf_k or settings.RRF_K)),
                 limit=limit + TIE_MARGIN,
+                # only what a Hit reads: the BM25 field (a third of a
+                # payload) and guide questions are for Qdrant's scoring.
+                # Converting them was about 0.04 ms a search, small but
+                # for nothing
+                with_payload=["text", "metadata"],
             ).points
         if results is None:
             return []

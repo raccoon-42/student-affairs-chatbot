@@ -509,6 +509,22 @@ def test_a_collection_gone_after_its_check_is_skipped_and_asked_about_again():
     assert store.search("c", QUERY, limit=1) == []  # asked again: no
 
 
+def test_a_search_brings_back_only_the_fields_a_hit_reads(monkeypatch):
+    # the BM25 field is a third of a payload, read only by Qdrant's scoring
+    client = make_client(with_bm25=True)
+    returned = []
+    query_points = client.query_points
+
+    def spy(*args, **kwargs):
+        response = query_points(*args, **kwargs)
+        returned.extend(point.payload for point in response.points)
+        return response
+    monkeypatch.setattr(client, "query_points", spy)
+    hits = QdrantVectorStore(client=client).search("c", QUERY, limit=2, lexical=bm25_text("madde"))
+    assert hits and all(hit.text and hit.metadata for hit in hits)
+    assert returned and all(set(payload) == {"text", "metadata"} for payload in returned)
+
+
 def test_a_closeness_check_sends_its_vectors_without_copying_them(monkeypatch):
     # QdrantClient.query_batch_points deep-copies every request (for
     # inference objects we never send): two copies of 3,072 numbers per
