@@ -29,6 +29,12 @@ services:
     mem_limit: 512m
     cpus: 1.0
     pids_limit: 256
+    # every student connection, Qdrant connection and SQLite file is an
+    # open file; a container's default can be as low as 1024, and 200
+    # students at once ran a 256-file server out ("unable to open
+    # database file", answers saved for no one)
+    ulimits:
+      nofile: 65536
     # reached over an SSH tunnel until there is a domain
     ports:
       - "127.0.0.1:8000:8000"
