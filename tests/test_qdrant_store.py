@@ -531,6 +531,7 @@ def test_qdrant_gets_grpc_when_the_setting_says_so(monkeypatch):
     from app.retrieval import qdrant_client
     from config import settings
     monkeypatch.setattr(settings, "QDRANT_API_KEY", None)
+    monkeypatch.setattr(settings, "QDRANT_GRPC", False)  # a dev .env may have it on
     # no server behind these names: nothing to check versions against
     assert not qdrant_client("http://localhost:6333", check_compatibility=False)._client._prefer_grpc
     monkeypatch.setattr(settings, "QDRANT_GRPC", True)
