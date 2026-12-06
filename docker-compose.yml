@@ -12,6 +12,8 @@ services:
       - ./data:/app/data
     depends_on:
       - qdrant
+    ulimits:
+      nofile: 65536  # as in production, see docker-compose.prod.yml
     # the image has no curl; check-updates (same image) serves nothing, so
     # the check sits here, not in the Dockerfile
     healthcheck:
