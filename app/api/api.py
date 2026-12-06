@@ -267,6 +267,26 @@ def _refund_rate_limit(request: Request, user) -> None:
         _anon_limiter.release(request.client.host if request.client else "unknown")
 
 
+SAVE_RETRY_SECONDS = (1, 5)  # the waits before a failed write's second and third try
+
+
+def _save(what: str, write, *args, **kwargs) -> bool:
+    """A write that survives a passing failure (no file handle free, the
+    database locked): 200 students at once lost 26 conversations' answers
+    to one try. After the last try, an error line naming `what`, never the
+    student's words."""
+    for wait in (*SAVE_RETRY_SECONDS, None):
+        try:
+            write(*args, **kwargs)
+            return True
+        except Exception as error:
+            if wait is None:
+                print(f"[error] {what} not saved after {len(SAVE_RETRY_SECONDS) + 1} tries: "
+                      f"{error}", file=sys.stderr)
+                return False
+            time.sleep(wait)
+
+
 def _record_turn_usage(key: str, entries: list) -> None:
     """One usage_log row per LLM call of a finished turn (gate, rewrite,
     image, chat), written off-thread. Anonymous traffic counts too, and
@@ -275,10 +295,10 @@ def _record_turn_usage(key: str, entries: list) -> None:
         return
 
     def write():
-        for entry in entries:
-            storage.record_usage(key, entry["model"], entry["kind"],
-                                 entry["prompt_tokens"], entry["completion_tokens"],
-                                 entry.get("cost"))
+        for entry in entries:  # each row its own retry, so none is written twice
+            _save(f"{entry['kind']} usage row", storage.record_usage, key, entry["model"],
+                  entry["kind"], entry["prompt_tokens"], entry["completion_tokens"],
+                  entry.get("cost"))
     Thread(target=write, daemon=True).start()
 
 
@@ -979,8 +999,9 @@ def _stream_chat(request, query, session_id, model_name, auth_token, image=None,
         if user and answer not in REFUSALS.values():
             # image-only messages have no text; the image itself isn't stored.
             # The stored answer is the one after the citation check
-            Thread(target=storage.record_exchange,
-                   args=(session_id, user["email"], query or "(görsel)",
+            Thread(target=_save,
+                   args=(f"answer in conversation {session_id}", storage.record_exchange,
+                         session_id, user["email"], query or "(görsel)",
                          conversation.last_answer or answer),
                    kwargs={"sources": conversation.last_sources,
                            "usage": conversation.last_usage, "continuing": continuing},
