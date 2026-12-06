@@ -47,11 +47,12 @@ class Student(HttpUser):
         if self.stream(random.choice(QUESTIONS)) is None:
             return
         self.turns += 1
+        # name=: one row per endpoint in the report, not one per conversation
         params = {"session_id": self.conversation}
-        response = self.client.get("/chat/sources", params=params)
+        response = self.client.get("/chat/sources", params=params, name="/chat/sources")
         turn = response.json().get("turn_id") if response.ok else None
         if self.turns == 1:
-            self.client.get("/chat/title", params=params)
+            self.client.get("/chat/title", params=params, name="/chat/title")
         if turn and random.random() < 0.1:
             self.client.post("/feedback", json={"session_id": self.conversation, "turn_id": turn,
                                                 "rating": random.choice((1, -1))})
