@@ -17,11 +17,12 @@ def test_only_endpoints_that_await_their_slow_work_are_async():
     assert on_the_loop == {"health", "transcribe"}
 
 
-def test_answer_streams_get_more_worker_threads_than_the_default():
+def test_the_worker_pool_is_sized_at_startup():
     # each streaming answer holds a worker thread while it waits for a
-    # token: anyio's default 40 ran short with 50 students asking at once
+    # token, and every thread counts toward the container's pids_limit: the
+    # pool's size is a decision (WORKER_THREADS), not anyio's default
     async def started():
         async with api._lifespan(api.app):
             return anyio.to_thread.current_default_thread_limiter().total_tokens
 
-    assert anyio.run(started) == api.WORKER_THREADS > 40
+    assert anyio.run(started) == api.WORKER_THREADS
