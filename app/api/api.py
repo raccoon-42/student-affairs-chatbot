@@ -370,8 +370,8 @@ BUSY_RETRY_SECONDS = 10
 
 def _take_answer_slot(request: Request, user):
     """A slot for this answer, or 503 "busy" with the rate-limit slot given
-    back: a pafta core answers about 1.6 questions a second, and past that
-    every answer queued for minutes instead."""
+    back: the production server's core answered about 1.6 questions a
+    second, and past that every answer queued for minutes instead."""
     slot = _answer_slots.take()
     if slot is None:
         _refund_rate_limit(request, user)
