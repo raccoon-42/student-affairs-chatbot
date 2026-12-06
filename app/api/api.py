@@ -313,7 +313,7 @@ class GoogleCredential(BaseModel):
 
 
 @app.get("/auth/config")
-async def auth_config(request: Request, auth_token: str = Cookie(None)):
+def auth_config(request: Request, auth_token: str = Cookie(None)):
     # the client id is public by design; null tells the UI to hide sign-in.
     # abuse_message lets the UI recognize the abuse refusal without
     # duplicating the string; abuse_exempt lets a dev skip the client lock.
@@ -326,7 +326,7 @@ async def auth_config(request: Request, auth_token: str = Cookie(None)):
 
 
 @app.post("/auth/google")
-async def auth_google(body: GoogleCredential, response: Response):
+def auth_google(body: GoogleCredential, response: Response):
     try:
         user = auth.verify_google_token(body.credential)
     except ValueError:
@@ -340,7 +340,7 @@ async def auth_google(body: GoogleCredential, response: Response):
 
 
 @app.get("/auth/me")
-async def auth_me(auth_token: str = Cookie(None)):
+def auth_me(auth_token: str = Cookie(None)):
     return auth.sessions.get(auth_token)
 
 
@@ -349,7 +349,7 @@ class Profile(BaseModel):
 
 
 @app.post("/auth/profile")
-async def auth_profile(body: Profile, auth_token: str = Cookie(None)):
+def auth_profile(body: Profile, auth_token: str = Cookie(None)):
     user = auth.sessions.get(auth_token)
     if user is None:
         raise LocalizedError(401, "no_session")
@@ -360,14 +360,14 @@ async def auth_profile(body: Profile, auth_token: str = Cookie(None)):
 
 
 @app.post("/auth/logout")
-async def auth_logout(response: Response, auth_token: str = Cookie(None)):
+def auth_logout(response: Response, auth_token: str = Cookie(None)):
     auth.sessions.drop(auth_token)
     response.delete_cookie("auth_token")
     return {"ok": True}
 
 
 @app.get("/conversations")
-async def conversations(auth_token: str = Cookie(None)):
+def conversations(auth_token: str = Cookie(None)):
     user = auth.sessions.get(auth_token)
     if user is None:
         raise LocalizedError(401, "no_session")
@@ -390,7 +390,7 @@ class ConversationImport(BaseModel):
 
 
 @app.post("/conversations/import")
-async def conversation_import(body: ConversationImport, auth_token: str = Cookie(None)):
+def conversation_import(body: ConversationImport, auth_token: str = Cookie(None)):
     """Adopt the anonymous conversation a browser kept locally, so it
     continues seamlessly after sign-in."""
     user = auth.sessions.get(auth_token)
@@ -417,14 +417,14 @@ async def conversation_import(body: ConversationImport, auth_token: str = Cookie
 
 
 @app.get("/conversations/{conversation_id}")
-async def conversation_detail(conversation_id: str, auth_token: str = Cookie(None)):
+def conversation_detail(conversation_id: str, auth_token: str = Cookie(None)):
     user = auth.sessions.get(auth_token)
     _authorize_conversation(conversation_id, user)
     return {"id": conversation_id, "messages": storage.conversation_messages(conversation_id)}
 
 
 @app.delete("/conversations/{conversation_id}")
-async def conversation_delete(conversation_id: str, auth_token: str = Cookie(None)):
+def conversation_delete(conversation_id: str, auth_token: str = Cookie(None)):
     user = auth.sessions.get(auth_token)
     if user is None:
         raise LocalizedError(401, "no_session")
@@ -436,7 +436,7 @@ async def conversation_delete(conversation_id: str, auth_token: str = Cookie(Non
 
 
 @app.get("/chat/sources")
-async def chat_sources(session_id: str, auth_token: str = Cookie(None)):
+def chat_sources(session_id: str, auth_token: str = Cookie(None)):
     """What the current conversation's latest answer was grounded on.
     Reads the cached conversation only — never creates one."""
     user = auth.sessions.get(auth_token)
@@ -510,7 +510,7 @@ def chat_title(request: Request, session_id: str, auth_token: str = Cookie(None)
 
 
 @app.get("/chat/debug")
-async def chat_debug(session_id: str, auth_token: str = Cookie(None)):
+def chat_debug(session_id: str, auth_token: str = Cookie(None)):
     """CLI-style log lines for the current conversation's latest turn —
     shown in the UI when developer mode is on. Cached conversation only."""
     user = auth.sessions.get(auth_token)
@@ -535,7 +535,7 @@ class Feedback(BaseModel):
 
 
 @app.post("/feedback")
-async def feedback(request: Request, body: Feedback, auth_token: str = Cookie(None)):
+def feedback(request: Request, body: Feedback, auth_token: str = Cookie(None)):
     """A like or dislike under an answer. A dislike keeps what the answer
     was made from (Conversation.turns) for the admin page. A rating can't
     be changed or taken back. Only answers still in the conversation cache
@@ -562,7 +562,7 @@ async def feedback(request: Request, body: Feedback, auth_token: str = Cookie(No
 
 
 @app.get("/usage/me")
-async def usage_me(request: Request, days: float = 30, auth_token: str = Cookie(None)):
+def usage_me(request: Request, days: float = 30, auth_token: str = Cookie(None)):
     """The caller's own LLM spend, broken down by pipeline step — feeds
     the settings Usage tab. Anonymous callers see their IP's usage."""
     user = auth.sessions.get(auth_token)
@@ -576,7 +576,7 @@ def _require_admin(auth_token) -> None:
 
 
 @app.get("/admin/usage")
-async def admin_usage(days: float = 7, kind: str = None, auth_token: str = Cookie(None)):
+def admin_usage(days: float = 7, kind: str = None, auth_token: str = Cookie(None)):
     """Per-person token totals (email or IP) over the last `days`, biggest
     spender first — for spotting outliers. `kind` narrows to one call
     type (chat/gate/rewrite/image/title). ADMIN_EMAILS only; the pretty
@@ -586,7 +586,7 @@ async def admin_usage(days: float = 7, kind: str = None, auth_token: str = Cooki
 
 
 @app.get("/admin/feedback")
-async def admin_feedback(days: float = 30, rating: int = None, refused: bool = False,
+def admin_feedback(days: float = 30, rating: int = None, refused: bool = False,
                          auth_token: str = Cookie(None)):
     """Rated answers, newest first; `rating` -1 for dislikes only, `refused`
     for the disliked refusals: questions the gate turned away."""
@@ -595,7 +595,7 @@ async def admin_feedback(days: float = 30, rating: int = None, refused: bool = F
 
 
 @app.get("/admin/feedback/{feedback_id}")
-async def admin_feedback_detail(feedback_id: int, auth_token: str = Cookie(None)):
+def admin_feedback_detail(feedback_id: int, auth_token: str = Cookie(None)):
     """One rated answer with what it was made from: the search query, every
     chunk, the answer before the checks and the turn's log."""
     _require_admin(auth_token)
@@ -606,7 +606,7 @@ async def admin_feedback_detail(feedback_id: int, auth_token: str = Cookie(None)
 
 
 @app.get("/admin/questions")
-async def admin_questions(days: float = 7, auth_token: str = Cookie(None)):
+def admin_questions(days: float = 7, auth_token: str = Cookie(None)):
     """Signed-in users' questions, newest first."""
     _require_admin(auth_token)
     return {"days": days, "questions": storage.recent_questions(days)}
@@ -698,7 +698,7 @@ def _with_reviews(run, case, reviews):
 
 
 @app.get("/admin/evals")
-async def admin_evals(auth_token: str = Cookie(None)):
+def admin_evals(auth_token: str = Cookie(None)):
     """Judge runs for /review.html, newest first, with how many messages failed."""
     _require_admin(auth_token)
     runs = []
@@ -713,7 +713,7 @@ async def admin_evals(auth_token: str = Cookie(None)):
 
 
 @app.get("/admin/evals/{run}")
-async def admin_eval_run(run: str, auth_token: str = Cookie(None)):
+def admin_eval_run(run: str, auth_token: str = Cookie(None)):
     """One run: every case with its questions, answers, sources, verdicts,
     and the attempts it was run again in."""
     _require_admin(auth_token)
@@ -738,7 +738,7 @@ class EvalReview(BaseModel):
 
 
 @app.post("/admin/evals/{run}/reviews")
-async def admin_eval_review(run: str, body: EvalReview, auth_token: str = Cookie(None)):
+def admin_eval_review(run: str, body: EvalReview, auth_token: str = Cookie(None)):
     _require_admin(auth_token)
     if body.verdict not in (None, "confirm", "deny") or len(body.note) > 2000:
         raise HTTPException(422)
@@ -754,7 +754,7 @@ async def admin_eval_review(run: str, body: EvalReview, auth_token: str = Cookie
 
 
 @app.get("/admin/eval-reviews")
-async def admin_eval_reviews(verdict: str = None, auth_token: str = Cookie(None)):
+def admin_eval_reviews(verdict: str = None, auth_token: str = Cookie(None)):
     """Every reviewed message across runs, newest first, with what the judge
     saw: the denials, gone over later, say where the judge or a case is off."""
     _require_admin(auth_token)
@@ -779,7 +779,7 @@ async def admin_eval_reviews(verdict: str = None, auth_token: str = Cookie(None)
 
 
 @app.get("/admin/evals/{run}/live")
-async def admin_eval_live(run: str, session_id: str, auth_token: str = Cookie(None)):
+def admin_eval_live(run: str, session_id: str, auth_token: str = Cookie(None)):
     """A case run again, while it runs: its steps so far, answers streaming
     in as pieces. Polled twice a second, so not the whole run."""
     _require_admin(auth_token)
@@ -795,7 +795,7 @@ class EvalRerun(BaseModel):
 
 
 @app.post("/admin/evals/{run}/rerun")
-async def admin_eval_rerun(run: str, body: EvalRerun, auth_token: str = Cookie(None)):
+def admin_eval_rerun(run: str, body: EvalRerun, auth_token: str = Cookie(None)):
     """Run one case of a run again, in the background: its suite, narrowed
     to it (EVAL_ONLY_CASE), judged as in a full run, written beside the run
     as an attempt. A single run passes or fails by chance now and then;
@@ -828,7 +828,7 @@ async def admin_eval_rerun(run: str, body: EvalRerun, auth_token: str = Cookie(N
 
 
 @app.get("/admin/usage/detail")
-async def admin_usage_detail(key: str, days: float = 7, kind: str = None,
+def admin_usage_detail(key: str, days: float = 7, kind: str = None,
                              auth_token: str = Cookie(None)):
     """One person's spend broken down by pipeline step and model — the
     expandable row in /admin.html."""
@@ -985,7 +985,7 @@ def _stream_chat(request, query, session_id, model_name, auth_token, image=None,
 
 
 @app.post("/chat/stream")
-async def chat_stream_post(request: Request, body: ChatStreamBody,
+def chat_stream_post(request: Request, body: ChatStreamBody,
                            auth_token: str = Cookie(None)):
     """The streamed turn; the JSON body can carry an image (data URL)
     that the model sees for this turn. POST only, see /chat."""
@@ -1016,7 +1016,7 @@ async def transcribe(request: Request, auth_token: str = Cookie(None)):
     if not settings.GROQ_API_KEY:
         raise LocalizedError(503, "stt_not_configured")
 
-    user = auth.sessions.get(auth_token)
+    user = await asyncio.to_thread(auth.sessions.get, auth_token)  # SQLite: off the loop
     key = _limit_key(request, user)
     if key not in settings.ABUSE_EXEMPT and _abuse_limiter.is_blocked(key):
         raise LocalizedError(429, "abuse_blocked", headers={"X-Block-Reason": "abuse"})
@@ -1059,7 +1059,7 @@ _LOCAL_ASSET = re.compile(r'(src|href)="([\w.-]+\.(?:js|css))"')
 
 @app.get("/", include_in_schema=False)
 @app.get("/index.html", include_in_schema=False)
-async def index_page():
+def index_page():
     """The UI page with each local asset URL carrying a hash of the file:
     a normal reload rechecks only the page, so a stale app.js cached before
     no-cache existed kept overwriting the new model labels. A changed file
