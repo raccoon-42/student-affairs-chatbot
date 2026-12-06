@@ -1,0 +1,33 @@
+# A weekly PR for each kind of newer version; the required checks run on
+# each. Minor and patch updates come grouped into one PR per ecosystem, a
+# major update in a PR of its own: read its release notes before merging
+# (pillow 12 -> 13 was checked on a real PDF). The Dockerfile's Python and
+# Qdrant's image stay pinned by hand: a new Python, or Qdrant past the next
+# minor (docker-compose.yml), is a decision, not a routine bump.
+version: 2
+updates:
+  - package-ecosystem: "uv"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    groups:
+      python-minor-and-patch:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+    commit-message:
+      prefix: "build"
+      include: "scope"
+
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    groups:
+      actions-minor-and-patch:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+    commit-message:
+      prefix: "ci"
+      include: "scope"
