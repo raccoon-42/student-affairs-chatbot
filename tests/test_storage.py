@@ -64,6 +64,92 @@ def test_cleartext_sessions_are_dropped_by_the_migration():
     assert storage.get_auth_user("fresh-token")["email"] == USER["email"]
 
 
+def _version(conn):
+    return conn.execute("PRAGMA user_version").fetchone()[0]
+
+
+def test_a_database_from_before_versioning_ends_up_like_a_new_one(tmp_path, monkeypatch):
+    import sqlite3
+
+    from config import settings
+
+    old = sqlite3.connect(tmp_path / "old.db")  # before sources, usage, cost and kind
+    old.executescript("""
+        CREATE TABLE messages (id INTEGER PRIMARY KEY AUTOINCREMENT,
+            conversation_id TEXT NOT NULL, role TEXT NOT NULL, content TEXT NOT NULL,
+            created_at REAL NOT NULL);
+        CREATE TABLE usage_log (id INTEGER PRIMARY KEY AUTOINCREMENT, key TEXT NOT NULL,
+            model TEXT NOT NULL, prompt_tokens INTEGER NOT NULL,
+            completion_tokens INTEGER NOT NULL, created_at REAL NOT NULL);
+    """)
+    old.close()
+
+    def shape(name):
+        monkeypatch.setattr(settings, "DB_PATH", str(tmp_path / name))
+        conn = storage._connect()
+        tables = [row[0] for row in conn.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")]
+        return {table: storage._columns(conn, table) for table in tables}, _version(conn)
+
+    assert shape("old.db") == shape("new.db")
+
+
+def test_the_tables_are_checked_once_not_on_every_call(monkeypatch):
+    # every call used to re-run the schema and four column checks
+    calls = []
+    migrate = storage._migrate
+    monkeypatch.setattr(storage, "_migrate", lambda path: calls.append(path) or migrate(path))
+    for _ in range(5):
+        storage.get_auth_user("nobody")
+    assert len(calls) == 1
+
+
+def test_a_later_migration_runs_once_on_a_database_in_use(monkeypatch):
+    import sqlite3
+
+    from config import settings
+
+    storage.upsert_user(USER)
+    ran = []
+
+    def nickname(conn):
+        ran.append(True)
+        conn.execute("ALTER TABLE users ADD COLUMN nickname TEXT")
+
+    monkeypatch.setattr(storage, "MIGRATIONS", [*storage.MIGRATIONS, nickname])
+    for _ in range(2):  # two restarts of the server
+        monkeypatch.setattr(storage, "_migrated", set())
+        storage.get_auth_user("nobody")
+    conn = sqlite3.connect(settings.DB_PATH)
+    assert ran == [True] and "nickname" in storage._columns(conn, "users")
+    assert _version(conn) == 2
+    assert storage.get_auth_user("nobody") is None  # the data came through
+
+
+def test_a_failed_migration_leaves_no_half_change(monkeypatch):
+    # Python's sqlite3 commits ALTER TABLE at once by default: a crash
+    # before the version bump would have kept the column, and the next start
+    # failed on "duplicate column name"
+    import sqlite3
+
+    import pytest
+
+    from config import settings
+
+    storage.upsert_user(USER)
+
+    def half(conn):
+        conn.execute("ALTER TABLE users ADD COLUMN nickname TEXT")
+        raise RuntimeError("the disk filled up")
+
+    monkeypatch.setattr(storage, "MIGRATIONS", [*storage.MIGRATIONS, half])
+    monkeypatch.setattr(storage, "_migrated", set())
+    with pytest.raises(RuntimeError):
+        storage.get_auth_user("nobody")
+    conn = sqlite3.connect(settings.DB_PATH)
+    assert "nickname" not in storage._columns(conn, "users") and _version(conn) == 1
+
+
 def test_exchanges_accumulate_with_placeholder_title():
     storage.upsert_user(USER)
     storage.record_exchange("conv1", USER["email"], "ilk soru", "ilk cevap")
