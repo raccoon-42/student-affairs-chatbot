@@ -132,6 +132,11 @@ DB_PATH = os.getenv("DB_PATH", str(ROOT / "data" / "app.db"))
 # Chat rate limits (messages per hour); anonymous users are nudged to sign in
 CHAT_LIMIT_ANON = int(os.getenv("CHAT_LIMIT_ANON", "5"))
 CHAT_LIMIT_USER = int(os.getenv("CHAT_LIMIT_USER", "60"))
+# answers worked on at once, the server's whole: past it a question is
+# turned away at once ("busy, try again") instead of queueing for the CPU.
+# A pafta core answers about 1.6 questions a second; 200 students at once
+# queued every answer for 1-2 minutes (load test, docs/adr/0032)
+MAX_CONCURRENT_ANSWERS = int(os.getenv("MAX_CONCURRENT_ANSWERS", "10"))
 
 # Voice transcriptions per hour (per user/IP, separate from the chat quota)
 STT_LIMIT = int(os.getenv("STT_LIMIT", "30"))

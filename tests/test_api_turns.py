@@ -200,3 +200,51 @@ def test_the_debug_view_has_the_answer_before_the_citation_checks(monkeypatch):
     debug = client.get("/chat/debug", params={"session_id": "raw"}).json()
     assert debug["raw_answer"] == "Final 5 Ocak'ta [99]."
     assert body["response"] == "Final 5 Ocak'ta."  # the marker with no chunk went
+
+
+def test_answers_past_the_cap_are_turned_away_at_once(monkeypatch):
+    # a pafta core answers about 1.6 questions a second: 200 students at once
+    # queued every answer for minutes. Past the cap, "busy" at once instead,
+    # with the student's rate-limit slot given back
+    from app.ratelimit import RateLimiter
+    client = make_client(monkeypatch, exempt=False)
+    monkeypatch.setattr(api, "_user_limiter", RateLimiter(1))
+    monkeypatch.setattr(api, "_answer_slots", api.AnswerSlots(0))
+    response = client.post("/chat/stream", json={"query": "final ne zaman", "session_id": "s1"},
+                           headers={"X-Lang": "en"})
+    assert response.status_code == 503 and response.headers["Retry-After"] == "10"
+    assert "try again in a few seconds" in response.json()["detail"]
+    monkeypatch.setattr(api, "_answer_slots", api.AnswerSlots(1))
+    assert client.post("/chat/stream", json={"query": "final ne zaman",
+                                             "session_id": "s1"}).status_code == 200
+
+
+def test_an_answer_gives_its_slot_back_however_it_ends(monkeypatch):
+    client = make_client(monkeypatch)
+    monkeypatch.setattr(api, "_answer_slots", api.AnswerSlots(1))
+    for session in ("a", "b", "c"):  # one slot, three answers in a row
+        assert client.post("/chat/stream", json={"query": "soru", "session_id": session}
+                           ).status_code == 200
+    assert client.post("/chat", json={"query": "soru", "session_id": "d"}).status_code == 200
+
+    # stopped mid-answer, as by the Stop button
+    monkeypatch.setattr(api, "StreamingResponse", lambda body, **kwargs: body)
+    body = api._stream_chat(anonymous_request(), "soru", "e", None, None)
+
+    async def stop_after_the_first_token():
+        async for token in body:
+            if token not in api.STAGE_MARKERS:
+                break
+        await body.aclose()
+
+    anyio.run(stop_after_the_first_token)
+    assert api._answer_slots.take() is not None
+
+
+def test_a_slot_that_was_never_given_back_lapses():
+    # a stream that never started (the browser left at once) can't keep it
+    slots = api.AnswerSlots(1, timeout=0.05)
+    assert slots.take() is not None and slots.take() is None
+    import time
+    time.sleep(0.06)
+    assert slots.take() is not None

@@ -672,9 +672,11 @@ async function send(query, image = null) {
       else showLimitDialog(body?.detail);
       return;
     }
-    if (response.status === 409) { // another tab is still getting an answer here
+    // 409: another tab is still getting an answer here; 503: the server is
+    // busy, the message says to try again in a few seconds
+    if (response.status === 409 || response.status === 503) {
       const body = await response.json().catch(() => null);
-      botEl.textContent = body?.detail || t("error", "HTTP 409");
+      botEl.textContent = body?.detail || t("error", `HTTP ${response.status}`);
       return;
     }
     if (!response.ok) throw new Error(`HTTP ${response.status}`);

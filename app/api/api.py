@@ -125,6 +125,9 @@ MESSAGES = {
     "invalid_image": {"tr": "Geçersiz görsel.", "en": "Invalid image."},
     "image_too_large": {"tr": "Görsel çok büyük.", "en": "The image is too large."},
     "empty_message": {"tr": "Boş mesaj.", "en": "Empty message."},
+    "busy": {
+        "tr": "Şu anda çok fazla soru var. Birkaç saniye sonra tekrar dene.",
+        "en": "Many students are asking right now. Please try again in a few seconds."},
     "turn_in_progress": {
         "tr": "Bu sohbette bir cevap hâlâ yazılıyor. Bitince tekrar gönder.",
         "en": "An answer is still being written in this chat. Send again once it's done."},
@@ -332,6 +335,48 @@ def _claim_turn(conversation) -> None:
 
 def _release_turn(conversation) -> None:
     conversation.turn_started = None
+
+
+class AnswerSlots:
+    """At most `limit` answers worked on at once, server-wide. A slot
+    lapses on its own after `timeout` seconds, like a turn's claim, so a
+    stream that never started can't keep one."""
+
+    def __init__(self, limit: int, timeout: float = TURN_TIMEOUT_SECONDS):
+        self._limit, self._timeout = limit, timeout
+        self._held = {}  # slot -> when taken
+        self._lock = Lock()
+
+    def take(self):
+        """A slot, or None when all are taken."""
+        with self._lock:
+            now = time.time()
+            for slot in [s for s, taken in self._held.items() if now - taken > self._timeout]:
+                del self._held[slot]
+            if len(self._held) >= self._limit:
+                return None
+            slot = object()
+            self._held[slot] = now
+            return slot
+
+    def give_back(self, slot) -> None:
+        with self._lock:
+            self._held.pop(slot, None)
+
+
+_answer_slots = AnswerSlots(settings.MAX_CONCURRENT_ANSWERS)
+BUSY_RETRY_SECONDS = 10
+
+
+def _take_answer_slot(request: Request, user):
+    """A slot for this answer, or 503 "busy" with the rate-limit slot given
+    back: a pafta core answers about 1.6 questions a second, and past that
+    every answer queued for minutes instead."""
+    slot = _answer_slots.take()
+    if slot is None:
+        _refund_rate_limit(request, user)
+        raise LocalizedError(503, "busy", headers={"Retry-After": str(BUSY_RETRY_SECONDS)})
+    return slot
 
 
 def _authorize_conversation(session_id: str, user) -> None:
@@ -903,9 +948,11 @@ def chat(request: Request, body: ChatBody, auth_token: str = Cookie(None)):
     model = model_name or settings.OPENROUTER_MODEL
     continuing = storage.conversation_owner(session_id) is not None
     conversation = get_conversation(session_id)
+    slot = _take_answer_slot(request, user)
     try:
         _claim_turn(conversation)
     except LocalizedError:
+        _answer_slots.give_back(slot)
         _refund_rate_limit(request, user)
         raise
     try:
@@ -918,6 +965,7 @@ def chat(request: Request, body: ChatBody, auth_token: str = Cookie(None)):
         raise LocalizedError(503, "service_unavailable")
     finally:
         _release_turn(conversation)
+        _answer_slots.give_back(slot)
     _register_refusal(request, user, response)
     _record_turn_usage(_limit_key(request, user), list(conversation.turn_usage))
     if user and response not in REFUSALS.values():  # refusals aren't part of the transcript
@@ -970,9 +1018,11 @@ def _stream_chat(request, query, session_id, model_name, auth_token, image=None,
     # deleted while the answer streams, it must stay deleted
     continuing = storage.conversation_owner(session_id) is not None
     conversation = get_conversation(session_id)
+    slot = _take_answer_slot(request, user)
     try:
         _claim_turn(conversation)
     except LocalizedError:
+        _answer_slots.give_back(slot)
         _refund_rate_limit(request, user)
         raise
     model = model_name or settings.OPENROUTER_MODEL
@@ -1028,6 +1078,7 @@ def _stream_chat(request, query, session_id, model_name, auth_token, image=None,
             except ValueError:
                 pass  # its step still runs on a thread; it ends there
             _record_turn_usage(_limit_key(request, user), list(conversation.turn_usage))
+            _answer_slots.give_back(slot)
             if not finished:
                 _release_turn(conversation)
         answer = "".join(tokens)
