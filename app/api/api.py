@@ -9,8 +9,9 @@ import sys
 import time
 import uuid
 from contextlib import asynccontextmanager
+from concurrent.futures import ThreadPoolExecutor
 from functools import lru_cache
-from threading import Lock, Thread
+from threading import Lock
 
 import anyio
 import requests
@@ -268,6 +269,9 @@ def _refund_rate_limit(request: Request, user) -> None:
 
 
 SAVE_RETRY_SECONDS = (1, 5)  # the waits before a failed write's second and third try
+# the writes after an answer, off the request; a few threads, not one per
+# answer: every thread counts toward the container's pids_limit
+_SAVES = ThreadPoolExecutor(max_workers=4, thread_name_prefix="save")
 
 
 def _save(what: str, write, *args, **kwargs) -> bool:
@@ -299,7 +303,7 @@ def _record_turn_usage(key: str, entries: list) -> None:
             _save(f"{entry['kind']} usage row", storage.record_usage, key, entry["model"],
                   entry["kind"], entry["prompt_tokens"], entry["completion_tokens"],
                   entry.get("cost"))
-    Thread(target=write, daemon=True).start()
+    _SAVES.submit(write)
 
 
 def _register_refusal(request: Request, user, response_text: str) -> None:
@@ -999,13 +1003,11 @@ def _stream_chat(request, query, session_id, model_name, auth_token, image=None,
         if user and answer not in REFUSALS.values():
             # image-only messages have no text; the image itself isn't stored.
             # The stored answer is the one after the citation check
-            Thread(target=_save,
-                   args=(f"answer in conversation {session_id}", storage.record_exchange,
-                         session_id, user["email"], query or "(görsel)",
-                         conversation.last_answer or answer),
-                   kwargs={"sources": conversation.last_sources,
-                           "usage": conversation.last_usage, "continuing": continuing},
-                   daemon=True).start()
+            _SAVES.submit(_save, f"answer in conversation {session_id}", storage.record_exchange,
+                          session_id, user["email"], query or "(görsel)",
+                          conversation.last_answer or answer,
+                          sources=conversation.last_sources, usage=conversation.last_usage,
+                          continuing=continuing)
         # only now: the save above reads this turn's sources off the conversation
         _release_turn(conversation)
 

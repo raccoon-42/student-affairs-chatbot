@@ -32,6 +32,11 @@ STAGE_SEARCHING = "\x03"
 STAGE_WRITING = "\x01"
 STAGE_MARKERS = (STAGE_GATING, STAGE_SEARCHING, STAGE_WRITING)
 
+# The gate and retrieval each question starts, shared: one pool per
+# question added up to more threads than the api container allows
+# (pids_limit 256). Retrieval waits on its own pools, never this one.
+_TURN_STARTS = ThreadPoolExecutor(max_workers=32, thread_name_prefix="turn")
+
 CONTEXT_TEMPLATE = """
 <conversation>
     <current_datetime>
@@ -654,7 +659,7 @@ class Conversation:
         """Gate and retrieval for search_query, running in the background.
         Retrieval is speculative: its result is discarded if the gate
         blocks."""
-        pool = ThreadPoolExecutor(max_workers=2)
+        pool = _TURN_STARTS
         started = {
             "text": search_query, "start": time.perf_counter(),
             "verdict": pool.submit(self._gate.verdict, search_query) if self._gate else None,
@@ -663,7 +668,6 @@ class Conversation:
             "results": pool.submit(self._retriever.retrieve_all, search_query,
                                    FAQ_AUDIENCES.get(education_type), also=[query]),
         }
-        pool.shutdown(wait=False)  # a refusal doesn't wait for retrieval
         return started
 
     @staticmethod
