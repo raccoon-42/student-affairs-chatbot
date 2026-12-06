@@ -25,11 +25,14 @@ from config import settings
 
 RUN_DIR = Path(__file__).resolve().parents[2] / "data" / "loadtest"
 
-# seconds, each overridable per run (LOADTEST_FIRST_TOKEN=3); guesses
-# until production's log rows ("llm 6.10s first token 1.40s") give real ones
+# seconds, each overridable per run (LOADTEST_FIRST_TOKEN=3): medians of
+# 10 real eval questions through the real pipeline (2026-12-06, Haiku 5.5
+# over OpenRouter): rewrite 0.87, gate 0.89, retrieval 0.87 (about 0.5 of
+# it the embedding), first token 0.86, then about 1.1 s for 260 tokens.
+# The title call wasn't measured; a short Haiku call like the gate.
 DELAYS = {name: float(os.getenv(f"LOADTEST_{name.upper()}", default))
-          for name, default in (("gate", 0.5), ("rewrite", 0.7), ("embed", 0.3),
-                                ("first_token", 1.5), ("token", 0.02), ("title", 0.5))}
+          for name, default in (("gate", 0.9), ("rewrite", 0.9), ("embed", 0.5),
+                                ("first_token", 0.9), ("token", 0.004), ("title", 0.9))}
 USAGE = {"prompt_tokens": 2000, "completion_tokens": 300, "cost": 0.0,
          "cached_tokens": 0, "cache_write_tokens": 0}
 # Real rewrites give the student's words back for 58% of questions (196 of
