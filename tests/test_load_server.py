@@ -23,10 +23,35 @@ def test_a_turn_on_the_fakes_is_a_whole_turn(monkeypatch):
     assert FakeLLM.ANSWER.split()[0] in body
     sources = client.get("/chat/sources", params={"session_id": "s1"}).json()
     assert sources["sources"] and sources["turn_id"]
-    [turn] = api._sessions[("openrouter", "s1")][0].turns.values()
-    assert turn["search_query"] == "final ne zaman hakkında bilgi"
     title = client.get("/chat/title", params={"session_id": "s1"}).json()["title"]
     assert title == "Yük testi sohbeti"
+
+
+def test_the_fake_rewrite_changes_only_some_questions(monkeypatch):
+    # always changing them gated and searched every question twice: real
+    # rewrites give the student's words back for 58% of questions
+    from pathlib import Path
+
+    from tests.load.server import KEEPS_WORDS, keeps_words
+
+    client = make_client(monkeypatch)
+    monkeypatch.setattr(api, "_backend", lambda name: (FakeLLM(NO_DELAYS), OneChunkRetriever(),
+                                                       "test-model", "small-model"))
+    candidates = ["final ne zaman", "harç ne kadar", "yaz okulu var mı", "erasmus başvurusu",
+                  "ders kaydı ne zaman", "mezuniyet şartları"]
+    kept = next(q for q in candidates if keeps_words(q))
+    changed = next(q for q in candidates if not keeps_words(q))
+    for session, query, searched in (("kept", kept, kept),
+                                     ("changed", changed, f"{changed} hakkında bilgi")):
+        client.post("/chat/stream", json={"query": query, "session_id": session})
+        [turn] = api._sessions[("openrouter", session)][0].turns.values()
+        assert turn["search_query"] == searched
+
+    evals = Path(__file__).parent / "data" / "retrieval_eval"
+    questions = [case["query"] for name in ("core", "faq", "synthetic")
+                 for case in json.loads((evals / f"{name}.json").read_text())["cases"]]
+    share = sum(map(keeps_words, questions)) / len(questions)
+    assert abs(share - KEEPS_WORDS) < 0.06
 
 
 def test_seeded_students_are_signed_in_and_not_rate_limited(monkeypatch, tmp_path):
