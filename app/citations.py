@@ -16,6 +16,7 @@ No chip beats a wrong one.
 """
 import re
 from collections import Counter
+from functools import lru_cache
 from typing import List, Tuple
 
 from preprocessing.indexing.bm25 import tokenize
@@ -48,7 +49,7 @@ def check_citations(answer: str, chunks: List[str]) -> Tuple[str, List[int]]:
         answer = body.rstrip()
         renumbered = True
 
-    words_of = [set(tokenize(chunk)) for chunk in chunks]
+    words_of = [_chunk_words(chunk) for chunk in chunks]
     common = set()
     if len(chunks) >= MIN_CHUNKS_FOR_COMMON:
         counts = Counter(word for words in words_of for word in words)
@@ -128,6 +129,26 @@ def _pairs(text):
     return set(zip(words, words[1:]))
 
 
+# A chunk's words, cached: the checks read every chunk's words, some once
+# per line of the answer, and the same chunks come back for many students.
+# Tokenizing them was about 13% of the server's CPU under load (py-spy on a
+# pafta-sized container, docs/adr/0032). Frozen: one copy serves every caller
+@lru_cache(maxsize=4096)
+def _chunk_tokens(chunk):
+    return tuple(tokenize(chunk))
+
+
+@lru_cache(maxsize=4096)
+def _chunk_words(chunk):
+    return frozenset(_chunk_tokens(chunk))
+
+
+@lru_cache(maxsize=4096)
+def _chunk_pairs(chunk):
+    words = _chunk_tokens(chunk)
+    return frozenset(zip(words, words[1:]))
+
+
 def _only_own(sets_of):
     """For each source, what no other one has."""
     return {n: own - set().union(*(other for m, other in sets_of.items() if m != n))
@@ -146,11 +167,11 @@ def add_missing_markers(answer: str, chunks: List[str]) -> Tuple[str, List[int]]
     cited = sorted({int(n) for n in _MARKER.findall(answer) if 1 <= int(n) <= len(chunks)})
     if not cited:
         return answer, []
-    words_of = {n: set(tokenize(chunks[n - 1])) for n in cited}
-    pairs_of = {n: _pairs(chunks[n - 1]) for n in cited}
+    words_of = {n: _chunk_words(chunks[n - 1]) for n in cited}
+    pairs_of = {n: _chunk_pairs(chunks[n - 1]) for n in cited}
     common = set()
     if len(chunks) >= MIN_CHUNKS_FOR_COMMON:
-        counts = Counter(word for chunk in chunks for word in set(tokenize(chunk)))
+        counts = Counter(word for chunk in chunks for word in _chunk_words(chunk))
         common = {word for word, count in counts.items() if count > COMMON_SHARE * len(chunks)}
     # what tells sources apart is the words only one of them has: two gym
     # timetables share every day and hour, only one says "voleybol". Worked
@@ -324,7 +345,7 @@ def add_date_markers(answer: str, chunks: List[str]) -> Tuple[str, List[int]]:
                     continue
                 holders = [m for m in range(1, len(chunks) + 1) if date in chunk_dates[m - 1]]
                 if holders:
-                    best = max(holders, key=lambda m: (len(words & set(tokenize(chunks[m - 1]))), -m))
+                    best = max(holders, key=lambda m: (len(words & _chunk_words(chunks[m - 1])), -m))
                     sources.append(best)
                     added.append(best)
                     marker += f"[{best}]"
@@ -374,13 +395,13 @@ def add_phrase_markers(answer: str, chunks: List[str]) -> Tuple[str, List[int]]:
     more of the text's words than any cited one. Without them, six failures
     got five more markers, three wrong: an assistant's CV for "Mühendisliği
     bölümü", the small gym's timetable for "Pazar günleri"."""
-    counts = Counter(word for chunk in chunks for word in set(tokenize(chunk)))
+    counts = Counter(word for chunk in chunks for word in _chunk_words(chunk))
     common = set()
     if len(chunks) >= MIN_CHUNKS_FOR_COMMON:
         common = {word for word, count in counts.items() if count > COMMON_SHARE * len(chunks)}
-    chunk_pairs = [_pairs(chunk) for chunk in chunks]
-    chunk_words = [set(tokenize(chunk)) for chunk in chunks]
-    chunk_order = [tokenize(chunk) for chunk in chunks]
+    chunk_pairs = [_chunk_pairs(chunk) for chunk in chunks]
+    chunk_words = [_chunk_words(chunk) for chunk in chunks]
+    chunk_order = [_chunk_tokens(chunk) for chunk in chunks]
     added = []
     lines = []
     for line in answer.split("\n"):

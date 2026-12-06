@@ -370,3 +370,22 @@ def test_a_fact_and_its_subject_far_apart_in_a_chunk_add_nothing():
                "Mühendislik Fakültesi: Bilgisayar Mühendisliği, Kimya Mühendisliği, Gıda Mühendisliği.")
     answer = "- **Endüstriyel Tasarım:** Mühendislik Fakültesi'ne bağlı bir lisans programı [1]."
     assert add_phrase_markers(answer, [PROGRAM_LIST, grouped, DOUBLE_MAJOR]) == (answer, [])
+
+
+def test_each_chunk_is_tokenized_once_however_often_it_is_checked(monkeypatch):
+    # the checks read every chunk's words, some once per line, and the same
+    # chunks come back for many students: about 13% of the server's CPU
+    from app import citations
+    for cached in (citations._chunk_tokens, citations._chunk_words, citations._chunk_pairs):
+        cached.cache_clear()
+    seen = []
+    tokenize = citations.tokenize
+    monkeypatch.setattr(citations, "tokenize", lambda text: seen.append(text) or tokenize(text))
+    chunks = ["Bütünleme sınavları 25 Ocak 2027 tarihinde başlar.",
+              "Yaz okulu başvuruları Haziran'da alınır."]
+    answer = "Bütünleme sınavları 25 Ocak 2027'de başlar [1].\nYaz okulu Haziran'da [2]."
+    for _ in range(3):  # three students, the same chunks
+        citations.check_citations(answer, chunks)
+        citations.add_missing_markers(answer, chunks)
+        citations.add_phrase_markers(answer, chunks)
+    assert all(seen.count(chunk) == 1 for chunk in chunks)
