@@ -1,83 +1,97 @@
 # Deploying İyteBot
 
-Its own compose project in `/srv/iytebot` on a Linux server, behind a
-reverse proxy (Caddy below). The scripts reach the server over ssh as
-`$DEPLOY_HOST`, a host or an entry in `~/.ssh/config`:
-`export DEPLOY_HOST=<server>`.
+Its own Docker Compose project on a Linux server, behind a reverse proxy.
 
-```
-this machine ──ship.sh──> image ──> /srv/iytebot (api, qdrant, check-updates)
-                                           ▲ network "iytebot"
-internet ──443──> reverse proxy ──> iytebot-api:8000
+```mermaid
+flowchart LR
+  subgraph server ["server: /srv/iytebot"]
+    api["api"] --> qdrant[("Qdrant")]
+    api --> db[("SQLite<br/>data/app.db")]
+    updates["check-updates"] --> qdrant
+  end
+  you["your machine"] -- "deploy/ship.sh<br/>builds the image" --> api
+  students -- HTTPS --> proxy["reverse proxy<br/>(Caddy)"] --> api
 ```
 
-## Once, on the server
+The scripts reach the server over ssh: `export DEPLOY_HOST=<server>`.
+
+## 1. Server, once
 
 ```bash
 sudo install -d /srv/iytebot
-sudo install -d -o "$USER" -g "$USER" /srv/iytebot/data /srv/iytebot/preprocessing /srv/iytebot/preprocessing/data
+sudo install -d -o "$USER" -g "$USER" /srv/iytebot/{data,preprocessing,preprocessing/data}
 sudo install -d -o "$USER" -g "$USER" -m 700 /srv/iytebot/backups
 sudo install -m 600 /dev/null /srv/iytebot/.env && sudo vim /srv/iytebot/.env
 ```
 
-A server with about 3 GB of memory wants 2 GB of swap for peaks.
+`.env`: start from your local one, then
 
-`.env`: start from the local one, then
+| key | value |
+|---|---|
+| `QDRANT_API_KEY` | a new one: `openssl rand -hex 32` |
+| `PSEUDONYM_KEY` | a new one, the same way; keep it, pseudonyms change with it |
+| `ABUSE_EXEMPT`, `RATELIMIT_EXEMPT` | empty |
+| `QDRANT_URL` | removed: compose sets it |
 
-- `QDRANT_API_KEY`: a new one, `openssl rand -hex 32`
-- `PSEUDONYM_KEY`: another, the same way; keep it (pseudonyms change with it)
-- `ABUSE_EXEMPT=`, `RATELIMIT_EXEMPT=`: empty
-- `QDRANT_URL`: drop it (compose sets it)
+About 3 GB of memory? Give the server 2 GB of swap for peaks.
 
-## Once, from this machine
+## 2. First deploy, from your machine
 
 ```bash
-rsync -a preprocessing/data/ "$DEPLOY_HOST":/srv/iytebot/preprocessing/data/   # corpora + index state
+rsync -a preprocessing/data/ "$DEPLOY_HOST":/srv/iytebot/preprocessing/data/   # corpora
 deploy/ship.sh          # build, load, start
-deploy/copy_index.sh    # this machine's Qdrant collections -> the server's
+deploy/copy_index.sh    # your Qdrant collections -> the server's
 ```
 
-Try it before there is a domain (local dev server stopped, same port):
-`ssh -N -L 8000:127.0.0.1:8000 "$DEPLOY_HOST"`, then http://localhost:8000.
+Before there is a domain: `ssh -N -L 8000:127.0.0.1:8000 "$DEPLOY_HOST"`,
+then http://localhost:8000 (your dev server stopped).
 
-## Updating
+## 3. Updates
 
-`deploy/ship.sh`. `data/`, `preprocessing/data/` and the Qdrant volume
-survive it.
+`deploy/ship.sh`. The database, the corpora and Qdrant survive it.
 
-## Backups
+## 4. Backups
+
+```mermaid
+flowchart LR
+  db[("data/app.db")] -- "23:30 backup.py<br/>checked, gzipped" --> copies["/srv/iytebot/backups<br/>last 14 days"]
+  copies -- "00:00 rsync<br/>read-only key" --> second["second machine<br/>~/backups/iytebot"]
+  copies -. "ping" .-> hc["healthchecks.io"]
+```
+
+Only the database: Qdrant and the corpora come back by re-indexing, and
+`.env` belongs in a password manager. A copy is about a fifth of the
+database.
+
+**On the server**, after adding a daily check on healthchecks.io, `crontab -e`:
 
 ```
-23:30 server: backup.py ──> /srv/iytebot/backups (14 days) ──00:00 rsync──> backup host
-```
-
-Each night `deploy/backup.py` (installed by `ship.sh`) copies the
-database with SQLite's backup, checks it and gzips it: about a fifth of
-the database a copy. Qdrant and the corpora aren't in it: re-indexing
-rebuilds them. `.env` belongs in a password manager.
-
-On the server, after adding a daily check on healthchecks.io:
-
-```bash
-crontab -e
 30 23 * * * HC_PING_URL=https://hc-ping.com/<uuid> /usr/bin/python3 /srv/iytebot/backup.py
 ```
 
-On a second machine, with a key that can only read that folder:
+**On a second machine:**
 
 ```bash
-mkdir -p -m 700 ~/backups/iytebot   # rsync makes only the last folder
+mkdir -p -m 700 ~/backups/iytebot
 ssh-keygen -t ed25519 -N "" -f ~/.ssh/iytebot_backups
-# appended on the server to ~/.ssh/authorized_keys:
-#   command="rrsync -ro /srv/iytebot/backups",restrict <the .pub line>
-crontab -e
+```
+
+The key goes on the server, in `~/.ssh/authorized_keys`, allowed to read
+the backups and nothing else:
+
+```
+command="rrsync -ro /srv/iytebot/backups",restrict <iytebot_backups.pub>
+```
+
+Then the second machine's `crontab -e` (`--delete`: both keep the same 14
+days, so deleted data leaves both):
+
+```
 0 0 * * * rsync -a --delete -e "ssh -i ~/.ssh/iytebot_backups" <server>: ~/backups/iytebot/
 ```
 
-`--delete`: the second machine keeps the same 14 days, so deleted data
-leaves both.
-
-Restore:
+<details>
+<summary>Restore, and a drill after the first night</summary>
 
 ```bash
 cd /srv/iytebot && sudo docker compose stop api
@@ -86,13 +100,20 @@ gunzip -c backups/app-<date>.db.gz > data/app.db
 sudo docker compose start api
 ```
 
-After the first night, try one on a copy:
-`gunzip -c backups/app-<date>.db.gz > /tmp/drill.db && sqlite3 /tmp/drill.db 'PRAGMA integrity_check; SELECT count(*) FROM messages' && rm /tmp/drill.db`
+Drill, on a copy:
 
-## When there is a domain
+```bash
+gunzip -c backups/app-<date>.db.gz > /tmp/drill.db
+sqlite3 /tmp/drill.db 'PRAGMA integrity_check; SELECT count(*) FROM messages'
+rm /tmp/drill.db
+```
+
+</details>
+
+## 5. Going live on a domain
 
 1. DNS: an A record for the domain to the server's address.
-2. The reverse proxy joins the bot's network, e.g. in its compose file:
+2. The reverse proxy joins the bot's network, in its compose file:
    ```yaml
    caddy:
      networks: [default, iytebot]
@@ -100,27 +121,33 @@ After the first night, try one on a copy:
      iytebot:
        external: true
    ```
-3. Caddyfile:
-   ```
-   <domain> {
-   	# images ride in the chat request as base64 (MAX_IMAGE_CHARS ~6 MB)
-   	request_body {
-   		max_size 10MB
-   	}
-   	encode zstd gzip
-   	# no Permissions-Policy microphone=(): it kills the mic button
-   	header {
-   		Strict-Transport-Security "max-age=31536000"
-   		X-Content-Type-Options nosniff
-   		Referrer-Policy strict-origin-when-cross-origin
-   		-Server
-   	}
-   	# answers stream: pass each piece on at once
-   	reverse_proxy iytebot-api:8000 {
-   		flush_interval -1
-   	}
-   }
-   ```
-4. `/srv/iytebot/.env`: `COOKIE_SECURE=1`; Google Cloud Console, the
-   OAuth client: add `https://<domain>` to Authorized JavaScript origins.
-5. Uptime monitoring: `https://<domain>/health`.
+3. The Caddyfile, below.
+4. `/srv/iytebot/.env`: `COOKIE_SECURE=1`. In Google Cloud Console's OAuth
+   client, add `https://<domain>` to Authorized JavaScript origins.
+5. Uptime monitoring on `https://<domain>/health`.
+
+<details>
+<summary>Caddyfile</summary>
+
+```
+<domain> {
+	# images ride in the chat request as base64 (MAX_IMAGE_CHARS ~6 MB)
+	request_body {
+		max_size 10MB
+	}
+	encode zstd gzip
+	# no Permissions-Policy microphone=(): it kills the mic button
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+		-Server
+	}
+	# answers stream: pass each piece on at once
+	reverse_proxy iytebot-api:8000 {
+		flush_interval -1
+	}
+}
+```
+
+</details>
