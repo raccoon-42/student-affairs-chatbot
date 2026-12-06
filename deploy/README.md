@@ -48,7 +48,7 @@ survive it.
 ## Backups
 
 ```
-02:30 server: backup.py ──> /srv/iytebot/backups (14 days) ──05:00 rsync──> ari
+23:30 server: backup.py ──> /srv/iytebot/backups (14 days) ──00:00 rsync──> ari
 ```
 
 Each night `deploy/backup.py` (installed by `ship.sh`) copies the
@@ -61,7 +61,7 @@ Once, on the server:
 ```bash
 sudo install -d -o ali -g ali -m 700 /srv/iytebot/backups
 crontab -e   # after adding a daily check on healthchecks.io:
-30 2 * * * HC_PING_URL=https://hc-ping.com/<uuid> /usr/bin/python3 /srv/iytebot/backup.py
+30 23 * * * HC_PING_URL=https://hc-ping.com/<uuid> /usr/bin/python3 /srv/iytebot/backup.py
 ```
 
 Once, on ari (a key that can only read that folder; ari's
@@ -73,7 +73,7 @@ ssh-keygen -t ed25519 -N "" -f ~/.ssh/iytebot_backups
 # appended on the server to ~/.ssh/authorized_keys:
 #   command="rrsync -ro /srv/iytebot/backups",restrict <the .pub line>
 crontab -e
-0 5 * * * rsync -a --delete -e "ssh -i ~/.ssh/iytebot_backups" pafta: ~/backups/iytebot/
+0 0 * * * rsync -a --delete -e "ssh -i ~/.ssh/iytebot_backups" pafta: ~/backups/iytebot/
 ```
 
 `--delete`: ari keeps the same 14 days, so deleted data leaves both.
