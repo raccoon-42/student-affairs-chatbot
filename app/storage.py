@@ -15,12 +15,16 @@ import json
 import os
 import secrets
 import sqlite3
+import threading
 import time
+from contextlib import contextmanager
 from functools import lru_cache
 from pathlib import Path
 
 from config import settings
 
+# The tables as of migration 1. Never edited: a change to the tables is a
+# new MIGRATIONS entry, which every database, new or old, runs.
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS users (
     email TEXT PRIMARY KEY,
@@ -47,7 +51,9 @@ CREATE TABLE IF NOT EXISTS messages (
     conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
     role TEXT NOT NULL,
     content TEXT NOT NULL,
-    created_at REAL NOT NULL
+    created_at REAL NOT NULL,
+    sources TEXT,
+    "usage" TEXT
 );
 CREATE TABLE IF NOT EXISTS usage_log (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -75,33 +81,88 @@ CREATE INDEX IF NOT EXISTS feedback_time ON feedback (created_at);
 """
 
 
-def _connect():
-    Path(settings.DB_PATH).parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(settings.DB_PATH)
-    conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA foreign_keys = ON")
-    conn.executescript(SCHEMA)
-    # migration: sources column arrived after the first deployments
-    columns = [row[1] for row in conn.execute("PRAGMA table_info(messages)")]
-    if "sources" not in columns:
+def _columns(conn, table):
+    return {row[1] for row in conn.execute(f"PRAGMA table_info({table})")}
+
+
+def _tables_before_versioning(conn):
+    """Migration 1: the tables, and the columns added before migrations
+    were numbered. A database from then has user_version 0 and any mix of
+    those columns, so each is checked instead of assumed."""
+    for statement in SCHEMA.split(";"):  # one by one: executescript would commit
+        if statement.strip():
+            conn.execute(statement)
+    # sources arrived after the first deployments; usage so conversation
+    # totals survive reloads
+    if "sources" not in _columns(conn, "messages"):
         conn.execute("ALTER TABLE messages ADD COLUMN sources TEXT")
-    # migrations: cost and kind columns arrived after usage_log
-    columns = [row[1] for row in conn.execute("PRAGMA table_info(usage_log)")]
-    if "cost" not in columns:
-        conn.execute("ALTER TABLE usage_log ADD COLUMN cost REAL")
-    if "kind" not in columns:
-        conn.execute("ALTER TABLE usage_log ADD COLUMN kind TEXT NOT NULL DEFAULT 'chat'")
-    # migration: per-message usage, so conversation totals survive reloads
-    columns = [row[1] for row in conn.execute("PRAGMA table_info(messages)")]
-    if "usage" not in columns:
+    if "usage" not in _columns(conn, "messages"):
         conn.execute('ALTER TABLE messages ADD COLUMN "usage" TEXT')
-    # migration: sessions were stored as cleartext tokens. Those rows are
-    # dropped, not hashed in place, so a token read from an older copy of
-    # the file signs nobody in; their users sign in once more.
-    columns = [row[1] for row in conn.execute("PRAGMA table_info(auth_sessions)")]
-    if "token" in columns:
+    # cost and kind arrived after usage_log
+    if "cost" not in _columns(conn, "usage_log"):
+        conn.execute("ALTER TABLE usage_log ADD COLUMN cost REAL")
+    if "kind" not in _columns(conn, "usage_log"):
+        conn.execute("ALTER TABLE usage_log ADD COLUMN kind TEXT NOT NULL DEFAULT 'chat'")
+    # sessions were stored as cleartext tokens. Those rows are dropped, not
+    # hashed in place, so a token read from an older copy of the file signs
+    # nobody in; their users sign in once more.
+    if "token" in _columns(conn, "auth_sessions"):
         conn.execute("DELETE FROM auth_sessions")
         conn.execute("ALTER TABLE auth_sessions RENAME COLUMN token TO token_hash")
+
+
+# Each runs once per database, in order; PRAGMA user_version counts those
+# that have. A change goes in a new entry at the end: never edit one that
+# has run, the databases past it would miss the edit.
+MIGRATIONS = [_tables_before_versioning]
+
+
+@contextmanager
+def _transaction(conn):
+    # IMMEDIATE: the write lock before the version is read, so two
+    # processes never run the same migration
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        yield
+    except BaseException:
+        conn.execute("ROLLBACK")
+        raise
+    conn.execute("COMMIT")
+
+
+def _migrate(path):
+    """Run the migrations the database hasn't had. Each commits with its
+    version bump, so a failed one leaves no half change and runs again next
+    time."""
+    conn = sqlite3.connect(path, isolation_level=None)  # transactions by hand
+    try:
+        while True:
+            with _transaction(conn):
+                version = conn.execute("PRAGMA user_version").fetchone()[0]
+                if version >= len(MIGRATIONS):
+                    return
+                MIGRATIONS[version](conn)
+                conn.execute(f"PRAGMA user_version = {version + 1}")
+    finally:
+        conn.close()
+
+
+_migrated = set()  # databases this process has brought up to date
+_migrate_lock = threading.Lock()
+
+
+def _connect():
+    path = settings.DB_PATH
+    with _migrate_lock:
+        # once per process and database, and again when the file is gone
+        # (a test or the load test starting over): connecting makes it empty
+        if path not in _migrated or not os.path.exists(path):
+            Path(path).parent.mkdir(parents=True, exist_ok=True)
+            _migrate(path)
+            _migrated.add(path)
+    conn = sqlite3.connect(path)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys = ON")
     return conn
 
 
