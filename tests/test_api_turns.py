@@ -130,8 +130,8 @@ def test_a_conversation_deleted_while_its_answer_streams_stays_deleted(monkeypat
     # The body generator is driven by hand so the delete lands mid-stream
     from app import storage
     saved = []
-    monkeypatch.setattr(api, "Thread", lambda target, args, kwargs, daemon: type(
-        "Now", (), {"start": lambda self: saved.append(target(*args, **kwargs))})())
+    monkeypatch.setattr(api, "_SAVES", type(
+        "Now", (), {"submit": lambda self, fn, *a, **k: saved.append(fn(*a, **k))})())
     monkeypatch.setattr(api, "StreamingResponse", lambda body, **kwargs: body)
     client = make_client(monkeypatch)
     client.post("/chat", json={"query": "ilk", "session_id": "gone"})

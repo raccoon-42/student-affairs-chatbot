@@ -204,6 +204,15 @@ def qdrant_client(url=None, **kwargs):
 
 QDRANT_CONNECTIONS = 32
 
+# Shared by every question, so the threads a burst starts are capped: each
+# question started its own (up to 20 for its searches), and 200 students
+# at once ran 1,247 threads where the api container allows 256
+# (pids_limit). A search past QDRANT_CONNECTIONS would only wait for a
+# connection. No task here waits on these pools itself, so they can't
+# deadlock.
+_SEARCHES = ThreadPoolExecutor(max_workers=QDRANT_CONNECTIONS, thread_name_prefix="search")
+_EMBEDDINGS = ThreadPoolExecutor(max_workers=16, thread_name_prefix="embed")
+
 
 class QdrantVectorStore:
     def __init__(self, url=None, client=None, embedding_model=None):
@@ -451,8 +460,7 @@ class Retriever:
         query = next((text for text in others if text.casefold() == query.casefold()), query)
         others = [text for text in others if text.casefold() != query.casefold()]
         start = time.perf_counter()
-        with ThreadPoolExecutor(max_workers=1 + len(others)) as pool:
-            vector, *other_vectors = pool.map(self._embed_query, [query, *others])
+        vector, *other_vectors = _EMBEDDINGS.map(self._embed_query, [query, *others])
         also = list(zip(others, other_vectors))
         embed_seconds = time.perf_counter() - start
 
@@ -465,41 +473,41 @@ class Retriever:
                        "courses": settings.COURSES_COLLECTION,
                        "guides": settings.GUIDES_COLLECTION}
         # nine searches, the course catalog list, the term and nine closeness checks
-        with ThreadPoolExecutor(max_workers=20) as pool:
-            closest = {name: pool.submit(self._store.best_score, collection,
-                                         [vector, *other_vectors])
-                       for name, collection in collections.items()}
-            # every collection's chunks go to every answer, so each cut is
-            # what the retrieval eval showed still holds every needed chunk
-            # (docs/adr/0012); regulations keeps one above that
-            calendar = pool.submit(self.retrieve_calendar, query, 10, vector, also=also)
-            regulations = pool.submit(self.retrieve_regulations, query, 3, vector, also=also)
-            faq = pool.submit(self.retrieve_faq, query, 4, vector, audience, also=also)
-            forms = pool.submit(self.retrieve_forms, query, 2, vector, also=also)
-            sks = pool.submit(self.retrieve_sks, query, 2, vector, also=also)
-            programs = pool.submit(self.retrieve_programs, query, 3, vector, also=also)
-            people = pool.submit(self.retrieve_people, query, 3, vector, also=also)
-            courses = pool.submit(self.retrieve_courses, query, 3, vector, also=also)
-            # 4, not 3: a long page splits into many look-alike chunks
-            # (docs/adr/0006)
-            guides = pool.submit(self.retrieve_guides, query, 4, vector, also=also)
-            course_departments = pool.submit(self.retrieve_course_departments, vector)
-            term = pool.submit(self._term, vector, self._today())
-            results = {
-                "calendar": calendar.result(),
-                "regulations": regulations.result(),
-                "faq": faq.result(),
-                "forms": forms.result(),
-                "sks": sks.result(),
-                "programs": programs.result(),
-                "people": people.result(),
-                "courses": courses.result(),
-                "guides": guides.result(),
-                "course_departments": course_departments.result(),
-                "term": term.result(),
-            }
-            self.last_routing = self._route(results, {name: future.result()
-                                                      for name, future in closest.items()})
+        pool = _SEARCHES
+        closest = {name: pool.submit(self._store.best_score, collection,
+                                     [vector, *other_vectors])
+                   for name, collection in collections.items()}
+        # every collection's chunks go to every answer, so each cut is
+        # what the retrieval eval showed still holds every needed chunk
+        # (docs/adr/0012); regulations keeps one above that
+        calendar = pool.submit(self.retrieve_calendar, query, 10, vector, also=also)
+        regulations = pool.submit(self.retrieve_regulations, query, 3, vector, also=also)
+        faq = pool.submit(self.retrieve_faq, query, 4, vector, audience, also=also)
+        forms = pool.submit(self.retrieve_forms, query, 2, vector, also=also)
+        sks = pool.submit(self.retrieve_sks, query, 2, vector, also=also)
+        programs = pool.submit(self.retrieve_programs, query, 3, vector, also=also)
+        people = pool.submit(self.retrieve_people, query, 3, vector, also=also)
+        courses = pool.submit(self.retrieve_courses, query, 3, vector, also=also)
+        # 4, not 3: a long page splits into many look-alike chunks
+        # (docs/adr/0006)
+        guides = pool.submit(self.retrieve_guides, query, 4, vector, also=also)
+        course_departments = pool.submit(self.retrieve_course_departments, vector)
+        term = pool.submit(self._term, vector, self._today())
+        results = {
+            "calendar": calendar.result(),
+            "regulations": regulations.result(),
+            "faq": faq.result(),
+            "forms": forms.result(),
+            "sks": sks.result(),
+            "programs": programs.result(),
+            "people": people.result(),
+            "courses": courses.result(),
+            "guides": guides.result(),
+            "course_departments": course_departments.result(),
+            "term": term.result(),
+        }
+        self.last_routing = self._route(results, {name: future.result()
+                                                  for name, future in closest.items()})
         # the conversation logs these per turn (CLI + dev mode in the UI);
         # last-write-wins across sessions is fine for diagnostics
         self.last_timings = {"embed": embed_seconds, "search": time.perf_counter() - start}

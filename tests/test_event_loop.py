@@ -26,3 +26,18 @@ def test_the_worker_pool_is_sized_at_startup():
             return anyio.to_thread.current_default_thread_limiter().total_tokens
 
     assert anyio.run(started) == api.WORKER_THREADS
+
+
+def test_the_threads_fit_the_containers_limit():
+    # every thread counts toward the api container's pids_limit: a question
+    # started its own pools, and 200 students at once ran 1,247 threads.
+    # The shared pools are capped to half the limit; the rest is for the
+    # server's own threads and headroom
+    import re
+    from pathlib import Path
+
+    from app import conversation, retrieval
+    compose = (Path(__file__).parents[1] / "docker-compose.prod.yml").read_text()
+    limit = int(re.search(r"pids_limit: (\d+)", compose).group(1))
+    pools = (conversation._TURN_STARTS, retrieval._SEARCHES, retrieval._EMBEDDINGS, api._SAVES)
+    assert api.WORKER_THREADS + sum(pool._max_workers for pool in pools) <= limit // 2
