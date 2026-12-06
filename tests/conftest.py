@@ -14,6 +14,21 @@ def isolated_db(tmp_path, monkeypatch):
     monkeypatch.setattr(settings, "DB_PATH", str(tmp_path / "test.db"))
 
 
+@pytest.fixture(autouse=True)
+def saves_end_with_their_test(isolated_db, monkeypatch):
+    """Every test its own pool for the saves after an answer, drained before
+    the test ends. A save reads DB_PATH when it runs: one that ran late
+    wrote into the next test's database, which on CI was being recreated
+    ("disk I/O error")."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    from app.api import api
+    pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="save")
+    monkeypatch.setattr(api, "_SAVES", pool)
+    yield
+    pool.shutdown(wait=True)
+
+
 def pytest_terminal_summary(terminalreporter):
     """A judge run's real spend, from the usage OpenRouter returns."""
     from tests.evaluators.llm_judge import FAILURES, RUN_COSTS
