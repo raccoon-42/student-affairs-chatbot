@@ -4,11 +4,45 @@ Anything that needs a language model (conversation, judge) depends on the
 interface `chat(model, messages) -> str` — plus `chat_stream(model, messages)`
 yielding text deltas, whose generator return value is a token-usage dict
 (or None) — and never on a concrete provider. Tests pass in a fake with
-the same methods.
+the same methods. An adapter may also have `chat_stream_async`, the same
+stream for the event loop (see stream_async).
 """
 import sys
 
 from config import settings
+
+
+async def stream_async(llm, model, messages):
+    """An answer as an async stream: text deltas, then the usage dict last
+    (an async generator can't return a value). The adapter's own
+    chat_stream_async when it has one: it holds no thread while it waits
+    for the model. Otherwise its chat_stream, read a step at a time on a
+    worker thread (fakes in tests)."""
+    if hasattr(llm, "chat_stream_async"):
+        async for item in llm.chat_stream_async(model, messages):
+            yield item
+        return
+
+    import anyio
+    stream = llm.chat_stream(model, messages)
+    ended = object()
+
+    def step():
+        try:
+            return next(stream)
+        except StopIteration as end:
+            return ended, end.value
+
+    try:
+        while True:
+            item = await anyio.to_thread.run_sync(step)
+            if isinstance(item, tuple) and item[0] is ended:
+                if item[1]:
+                    yield item[1]
+                return
+            yield item
+    finally:
+        stream.close()
 
 
 def chat_with_usage(llm, model, messages, max_tokens=None):
@@ -66,6 +100,7 @@ class OpenRouterLLM:
         self._base_url = base_url or settings.OPENROUTER_BASE_URL
         self._effort = reasoning_effort  # thinking effort for models that think
         self._client = None  # created on first use, not at import
+        self._async_client = None  # likewise, on the event loop that uses it
 
     def _ensure_client(self):
         if self._client is None:
@@ -92,25 +127,57 @@ class OpenRouterLLM:
         usage = _usage(completion.usage) if completion.usage else None
         return completion.choices[0].message.content, usage
 
-    def chat_stream(self, model, messages):
+    def _stream_args(self, model, messages):
         # without an explicit max_tokens OpenRouter picks its own cap, which
         # has cut answers mid-sentence on large (image) requests
+        return dict(model=model, messages=_cacheable(model, messages), stream=True,
+                    max_tokens=settings.LLM_MAX_TOKENS,
+                    stream_options={"include_usage": True},
+                    extra_body=_extra_body(model, self._effort))
+
+    def chat_stream(self, model, messages):
         self._ensure_client()
-        stream = self._client.chat.completions.create(
-            model=model, messages=_cacheable(model, messages), stream=True,
-            max_tokens=settings.LLM_MAX_TOKENS,
-            stream_options={"include_usage": True},
-            extra_body=_extra_body(model, self._effort))
-        finish_reason = None
-        usage = None
+        stream = self._client.chat.completions.create(**self._stream_args(model, messages))
+        finish_reason = usage = None
         for chunk in stream:
-            # with include_usage the last chunk has no choices, only usage
-            if getattr(chunk, "usage", None):
-                usage = _usage(chunk.usage)
-            if chunk.choices:
-                finish_reason = chunk.choices[0].finish_reason or finish_reason
-                if chunk.choices[0].delta.content:
-                    yield chunk.choices[0].delta.content
-        if finish_reason and finish_reason != "stop":
-            print(f"[llm] stream ended early, finish_reason={finish_reason}", file=sys.stderr)
+            text, finish_reason, usage = _read_chunk(chunk, finish_reason, usage)
+            if text:
+                yield text
+        _note_early_end(finish_reason)
         return usage  # the generator's StopIteration value; None if absent
+
+    async def chat_stream_async(self, model, messages):
+        """chat_stream for the event loop: while it waits for the next
+        tokens it holds no thread. The usage comes last, as a dict."""
+        if self._async_client is None:
+            from openai import AsyncOpenAI
+            self._async_client = AsyncOpenAI(base_url=self._base_url, api_key=self._api_key,
+                                             timeout=settings.LLM_TIMEOUT_SECONDS)
+        stream = await self._async_client.chat.completions.create(
+            **self._stream_args(model, messages))
+        finish_reason = usage = None
+        async with stream:  # the connection is closed when the student stops the answer too
+            async for chunk in stream:
+                text, finish_reason, usage = _read_chunk(chunk, finish_reason, usage)
+                if text:
+                    yield text
+        _note_early_end(finish_reason)
+        if usage:
+            yield usage
+
+
+def _read_chunk(chunk, finish_reason, usage):
+    """(text delta, finish reason, usage) after one streamed chunk; with
+    include_usage the last chunk has no choices, only usage."""
+    if getattr(chunk, "usage", None):
+        usage = _usage(chunk.usage)
+    text = None
+    if chunk.choices:
+        finish_reason = chunk.choices[0].finish_reason or finish_reason
+        text = chunk.choices[0].delta.content
+    return text, finish_reason, usage
+
+
+def _note_early_end(finish_reason):
+    if finish_reason and finish_reason != "stop":
+        print(f"[llm] stream ended early, finish_reason={finish_reason}", file=sys.stderr)

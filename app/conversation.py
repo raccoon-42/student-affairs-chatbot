@@ -16,7 +16,7 @@ from app.citations import (add_date_markers, add_missing_markers, add_phrase_mar
                            check_citations, correct_markers)
 from app.links import check_links
 from app.guardrails import REFUSALS
-from app.llm import chat_with_usage
+from app.llm import chat_with_usage, stream_async
 from app.retrieval import normalize_query
 from config import settings
 
@@ -411,17 +411,7 @@ class Conversation:
         """Same as respond(), but yields the answer token by token. The
         citation check runs once the answer is complete, so the tokens
         already sent can differ from last_answer; the UI re-renders with it."""
-        self.last_answer = None
-        self._pending_model = model or self._model
-        query, search_query = self._resolve_search_query(query, image, education_type)
-        yield STAGE_GATING
-        stages = self._gate_and_build(query, search_query, education_type, image)
-        while True:
-            try:
-                yield next(stages)  # STAGE_SEARCHING once the gate passes
-            except StopIteration as done:
-                verdict = done.value
-                break
+        verdict = yield from self.prepare_answer(query, model, education_type, image)
         if verdict != "ok":
             yield REFUSALS[verdict]
             return
@@ -437,37 +427,81 @@ class Conversation:
                 try:
                     token = next(stream)
                 except StopIteration as done:
-                    self.last_usage = done.value
-                    self._track("chat", model or self._model, self.last_usage)
+                    usage = done.value
                     break
                 if first_token_at is None:
                     first_token_at = time.perf_counter() - start
                 tokens.append(token)
                 yield token
-            self._log_row("llm", f"{time.perf_counter() - start:.2f}s",
-                          f"first token {first_token_at:.2f}s" if first_token_at is not None
-                          else "no tokens")
-            if self.last_usage:
-                cost = self.last_usage.get("cost")
-                cached = self.last_usage.get("cached_tokens") or 0
-                written = self.last_usage.get("cache_write_tokens") or 0
-                self._log_row("usage", "",
-                              f"prompt {self.last_usage['prompt_tokens']} + "
-                              f"completion {self.last_usage['completion_tokens']} token"
-                              + (f" · cache read {cached}" if cached else "")
-                              + (f" · cache write {written}" if written else "")
-                              + (f" · ${cost:.4f}" if cost is not None else ""))
-            if not "".join(tokens).strip():
-                # nothing to show or keep: fails like the upstream, so the
-                # student gets the service message and the slot back
-                raise RuntimeError("the model returned an empty answer")
-            self._add_assistant_message(self._check_citations("".join(tokens)))
+            self._finish_answer(model, tokens, usage, start, first_token_at)
             finished = True
         finally:
             # an upstream failure, or the student pressing Stop (the server
             # closes this generator), ends the turn here
             if not finished:
                 self._drop_turn()
+
+    def prepare_answer(self, query: str, model: str = None, education_type: str = None,
+                       image: str = None):
+        """Rewrite, gate and search, the blocking part of a streamed turn:
+        yields the stage markers, returns the gate's verdict. The answer is
+        written next, by respond_stream or write_answer."""
+        self.last_answer = None
+        self._pending_model = model or self._model
+        query, search_query = self._resolve_search_query(query, image, education_type)
+        yield STAGE_GATING
+        # STAGE_SEARCHING once the gate passes
+        return (yield from self._gate_and_build(query, search_query, education_type, image))
+
+    async def write_answer(self, model: str = None):
+        """The answer once prepare_answer passed, streamed on the event
+        loop: while it waits for the model's next tokens it holds no
+        thread. With a thread each, 40 worker threads meant 40 answers at
+        once, the rest waiting. Same tokens and bookkeeping as
+        respond_stream."""
+        finished = False
+        try:
+            yield STAGE_WRITING
+            start = time.perf_counter()
+            first_token_at = None
+            tokens, usage = [], None
+            async for item in stream_async(self._llm, model or self._model, self._messages):
+                if isinstance(item, dict):  # the usage, last
+                    usage = item
+                    continue
+                if first_token_at is None:
+                    first_token_at = time.perf_counter() - start
+                tokens.append(item)
+                yield item
+            self._finish_answer(model, tokens, usage, start, first_token_at)
+            finished = True
+        finally:
+            if not finished:
+                self._drop_turn()
+
+    def _finish_answer(self, model, tokens, usage, start, first_token_at):
+        """A streamed answer's usage and log rows, and the answer after the
+        citation check kept in the history."""
+        self.last_usage = usage
+        self._track("chat", model or self._model, usage)
+        self._log_row("llm", f"{time.perf_counter() - start:.2f}s",
+                      f"first token {first_token_at:.2f}s" if first_token_at is not None
+                      else "no tokens")
+        if usage:
+            cost = usage.get("cost")
+            cached = usage.get("cached_tokens") or 0
+            written = usage.get("cache_write_tokens") or 0
+            self._log_row("usage", "",
+                          f"prompt {usage['prompt_tokens']} + "
+                          f"completion {usage['completion_tokens']} token"
+                          + (f" · cache read {cached}" if cached else "")
+                          + (f" · cache write {written}" if written else "")
+                          + (f" · ${cost:.4f}" if cost is not None else ""))
+        if not "".join(tokens).strip():
+            # nothing to show or keep: fails like the upstream, so the
+            # student gets the service message and the slot back
+            raise RuntimeError("the model returned an empty answer")
+        self._add_assistant_message(self._check_citations("".join(tokens)))
 
     def _prepare(self, query, education_type=None, image=None) -> str:
         """Rewrite, then gate + retrieve; see the two halves below."""

@@ -941,6 +941,21 @@ class ChatStreamBody(BaseModel):
     lang: str | None = None  # UI language, for error messages
 
 
+class _Prepared:
+    """What Conversation.prepare_answer returned: the gate's verdict."""
+
+    def __init__(self, verdict):
+        self.verdict = verdict
+
+
+def _next_step(steps):
+    """A stage marker of prepare_answer, or _Prepared once it has returned."""
+    try:
+        return next(steps)
+    except StopIteration as done:
+        return _Prepared(done.value)
+
+
 def _stream_chat(request, query, session_id, model_name, auth_token, image=None, lang="tr"):
     lang = lang if lang in ("tr", "en") else "tr"
     if len(query) > MAX_QUERY_CHARS:
@@ -960,20 +975,34 @@ def _stream_chat(request, query, session_id, model_name, auth_token, image=None,
     except LocalizedError:
         _refund_rate_limit(request, user)
         raise
-    stream = conversation.respond_stream(
-        query, model_name or settings.OPENROUTER_MODEL,
-        education_type=user["education_type"] if user else None, image=image)
+    model = model_name or settings.OPENROUTER_MODEL
+    preparing = conversation.prepare_answer(
+        query, model, education_type=user["education_type"] if user else None, image=image)
 
-    def recorded():
+    async def recorded():
         tokens = []
         finished = False
+        writing = None
         try:
-            for token in stream:
-                # stage markers go to the browser (cursor animation) but
-                # must stay out of the persisted/refusal-checked answer
-                if token not in STAGE_MARKERS:
-                    tokens.append(token)
-                yield token
+            # rewrite, gate and search block and are short: a worker thread
+            # runs them a step at a time, so each stage marker reaches the
+            # browser (cursor animation) as it happens
+            while not isinstance(step := await anyio.to_thread.run_sync(_next_step, preparing),
+                                 _Prepared):
+                yield step
+            if step.verdict != "ok":
+                tokens.append(REFUSALS[step.verdict])
+                yield REFUSALS[step.verdict]
+            else:
+                # the answer streams on the event loop, no thread held while
+                # it waits for the model
+                writing = conversation.write_answer(model)
+                async for token in writing:
+                    # stage markers go to the browser but must stay out of
+                    # the persisted/refusal-checked answer
+                    if token not in STAGE_MARKERS:
+                        tokens.append(token)
+                    yield token
             finished = True
         except Exception as error:
             # an upstream failure (e.g. out of OpenRouter credits) must not
@@ -987,10 +1016,17 @@ def _stream_chat(request, query, session_id, model_name, auth_token, image=None,
             return
         finally:
             # also when the student presses Stop and the server closes this
-            # generator: closing the conversation's stream now makes it
+            # generator: closing the conversation's streams now makes it
             # forget the unfinished turn, and the gate and rewrite calls the
-            # turn made are still counted
-            stream.close()
+            # turn made are still counted. Shielded: a stopped stream's
+            # cancellation would cut the close short
+            with anyio.CancelScope(shield=True):
+                if writing is not None:
+                    await writing.aclose()
+            try:
+                preparing.close()
+            except ValueError:
+                pass  # its step still runs on a thread; it ends there
             _record_turn_usage(_limit_key(request, user), list(conversation.turn_usage))
             if not finished:
                 _release_turn(conversation)

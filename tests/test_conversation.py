@@ -661,3 +661,61 @@ def test_neither_the_question_nor_a_chunk_can_close_a_prompt_tag():
     assert prompt.count("</available_reference_data>") == 1
     assert "GNO < 2.00" in prompt  # a plain "<" is left alone
     assert "talimat değil" in messages[0]["content"]  # the system prompt says so
+
+
+class AsyncFakeLLM(FakeLLM):
+    """The same answer from an async stream, as OpenRouterLLM's for the API."""
+
+    async def chat_stream_async(self, model, messages):
+        import anyio
+        for token in self.reply.split(" "):
+            await anyio.sleep(0)
+            yield token
+        yield {"prompt_tokens": 100, "completion_tokens": 3, "cost": 0.001,
+               "cached_tokens": 0, "cache_write_tokens": 0}
+
+
+def test_an_answer_streams_while_every_worker_thread_is_busy():
+    # an answer used to hold a worker thread while it was written: 40
+    # threads meant 40 answers at once, and 200 students waited in line.
+    # Streamed on the event loop it needs none: here the only thread is busy
+    import threading
+
+    import anyio
+    conversation = make_conversation(AsyncFakeLLM(reply="parça parça cevap"))
+    steps = list(conversation.prepare_answer("soru"))
+    assert steps == [STAGE_GATING, STAGE_SEARCHING]
+
+    async def write_with_no_thread_free():
+        busy = threading.Event()
+        anyio.to_thread.current_default_thread_limiter().total_tokens = 1
+        async with anyio.create_task_group() as threads:
+            threads.start_soon(anyio.to_thread.run_sync, busy.wait)  # takes the one thread
+            await anyio.sleep(0.05)
+            try:
+                with anyio.fail_after(2):
+                    return [token async for token in conversation.write_answer()]
+            finally:
+                busy.set()
+
+    assert anyio.run(write_with_no_thread_free) == [STAGE_WRITING, "parça", "parça", "cevap"]
+    assert conversation._messages[-1] == {"role": "assistant", "content": "parçaparçacevap"}
+    assert conversation.last_usage["completion_tokens"] == 3
+
+
+def test_an_answer_stopped_while_written_on_the_event_loop_leaves_no_trace():
+    # the student pressing Stop closes the stream mid-answer: the turn is
+    # forgotten, as with the thread-held stream
+    import anyio
+    conversation = make_conversation(AsyncFakeLLM(reply="parça parça cevap"))
+    list(conversation.prepare_answer("soru"))
+
+    async def stop_after_the_first_token():
+        writing = conversation.write_answer()
+        async for token in writing:
+            if token != STAGE_WRITING:
+                break
+        await writing.aclose()
+
+    anyio.run(stop_after_the_first_token)
+    assert [m["role"] for m in conversation._messages] in ([], ["system"])
