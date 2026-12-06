@@ -8,7 +8,7 @@
 # İyteBot
 
 [![ci](https://github.com/raccoon-42/student-affairs-chatbot/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/raccoon-42/student-affairs-chatbot/actions/workflows/ci.yml)
-![python](https://img.shields.io/badge/python-3.11%2B-3776AB)
+![python](https://img.shields.io/badge/python-3.13%2B-3776AB)
 [![license](https://img.shields.io/badge/license-CC%20BY--NC%204.0-lightgrey)](LICENSE)
 
 </div>
