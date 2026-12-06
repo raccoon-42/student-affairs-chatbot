@@ -103,19 +103,28 @@ function showChipCard(chip) {
   chipCard.style.top = `${Math.max(8, top)}px`;
 }
 
+/* a source's chip shows once per paragraph or list, not once per answer:
+ * a second list citing the same source looked uncited. A blank line starts
+ * a new block, except before a list item: a list stays with the line that
+ * introduces it. */
 function withCitations(html, sources) {
   if (!sources?.length) return html;
-  const seen = new Set();
-  return html.replace(/( ?)\[(\d+)\]/g, (marker, space, n) => {
-    const source = sources[Number(n) - 1];
-    if (!source) return marker;
-    // identity is label + link: calendar chips all say "Akademik takvim"
-    // but different years link different PDFs — those are NOT duplicates
-    const key = `${source.title || source.type}|${source.url || ""}`;
-    if (seen.has(key)) return "";
-    seen.add(key);
-    return space + chipHTML(source);
-  });
+  let seen = new Set(), gap = false;
+  return html.split("\n").map(line => {
+    if (!line.trim()) { gap = true; return line; }
+    if (gap && !line.startsWith('<span class="list-item')) seen = new Set();
+    gap = false;
+    return line.replace(/( ?)\[(\d+)\]/g, (marker, space, n) => {
+      const source = sources[Number(n) - 1];
+      if (!source) return marker;
+      // identity is label + link: calendar chips all say "Akademik takvim"
+      // but different years link different PDFs — those are NOT duplicates
+      const key = `${source.title || source.type}|${source.url || ""}`;
+      if (seen.has(key)) return "";
+      seen.add(key);
+      return space + chipHTML(source);
+    });
+  }).join("\n");
 }
 
 /* a source several lines of a list cite shows its chip once, on the ":"
