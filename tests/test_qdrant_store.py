@@ -472,3 +472,38 @@ def test_searches_starting_together_share_one_client(monkeypatch):
     for thread in threads:
         thread.join()
     assert len(made) == 1
+
+
+def test_a_collection_is_asked_about_once_not_before_every_search():
+    # asked before every search and closeness check, existence was 18 extra
+    # requests a question and 13% of the server's CPU under load
+    client = make_client(with_bm25=True)
+    asked = []
+    exists = client.collection_exists
+    client.collection_exists = lambda name: asked.append(name) or exists(name)
+    store = QdrantVectorStore(client=client)
+    for _ in range(3):
+        assert store.search("c", QUERY, limit=1, lexical=bm25_text("madde 322"))
+        assert store.best_score("c", [QUERY]) is not None
+    assert asked == ["c"]
+
+
+def test_a_collection_gone_after_its_check_is_skipped_and_asked_about_again():
+    # a --recreate drops a collection a running server already knew about:
+    # its searches find nothing, as for one never indexed, instead of
+    # failing the message
+    from qdrant_client.http.exceptions import UnexpectedResponse
+
+    client = make_client(with_bm25=True)
+    store = QdrantVectorStore(client=client)
+    assert store.search("c", QUERY, limit=1)  # known to exist now
+
+    def gone(*args, **kwargs):
+        raise UnexpectedResponse(404, "Not Found", b'{"status": {"error": "Not found"}}', {})
+
+    client.query_points = gone
+    client.query_batch_points = gone
+    assert store.search("c", QUERY, limit=1) == []
+    assert store.best_score("c", [QUERY]) is None
+    client.collection_exists = lambda name: False
+    assert store.search("c", QUERY, limit=1) == []  # asked again: no
