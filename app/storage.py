@@ -151,7 +151,11 @@ _migrated = set()  # databases this process has brought up to date
 _migrate_lock = threading.Lock()
 
 
+@contextmanager
 def _connect():
+    """A connection for one operation: committed (rolled back on an error)
+    and closed when the block ends. Left to the garbage collector, under
+    load they ran the server out of file handles ("Too many open files")."""
     path = settings.DB_PATH
     with _migrate_lock:
         # once per process and database, and again when the file is gone
@@ -161,9 +165,13 @@ def _connect():
             _migrate(path)
             _migrated.add(path)
     conn = sqlite3.connect(path)
-    conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA foreign_keys = ON")
-    return conn
+    try:
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA foreign_keys = ON")
+        with conn:
+            yield conn
+    finally:
+        conn.close()
 
 
 def _hash_token(token: str) -> str:
