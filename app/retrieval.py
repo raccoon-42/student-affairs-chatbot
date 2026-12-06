@@ -17,6 +17,7 @@ import threading
 import time
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import date, timedelta
 from typing import Dict, List, Optional
@@ -222,6 +223,7 @@ class QdrantVectorStore:
         self._bm25_ready = set()  # collections known to carry BM25 vectors
         self._questions = {}  # collection -> (has question vectors, checked at)
         self._model_ok = set()  # collections not embedded with another model
+        self._existing = set()  # collections known to exist
         self._model_lock = threading.Lock()  # nine searches start at once
         self._client_lock = threading.Lock()
 
@@ -250,7 +252,7 @@ class QdrantVectorStore:
                 for key, value in filters.items()
             ])
 
-        if not self._read(self._client.collection_exists, collection):
+        if not self._exists(collection):
             # a source that hasn't been indexed yet contributes nothing
             # instead of taking the whole conversation down
             print(f"Warning: collection '{collection}' does not exist in Qdrant — skipping")
@@ -272,13 +274,17 @@ class QdrantVectorStore:
             if words and self._has_bm25(collection):
                 prefetch.append(Prefetch(query=TextQuery(text=words), using=FIELD,
                                          filter=query_filter, limit=depth))
-        results = self._read(
-            self._client.query_points,
-            collection_name=collection,
-            prefetch=prefetch,
-            query=RrfQuery(rrf=Rrf(k=rrf_k or settings.RRF_K)),
-            limit=limit + TIE_MARGIN,
-        ).points
+        results = None
+        with self._gone_is_empty(collection):
+            results = self._read(
+                self._client.query_points,
+                collection_name=collection,
+                prefetch=prefetch,
+                query=RrfQuery(rrf=Rrf(k=rrf_k or settings.RRF_K)),
+                limit=limit + TIE_MARGIN,
+            ).points
+        if results is None:
+            return []
         # equal fused scores are common (ranks 1 and 3 score like ranks 3
         # and 1) and Qdrant returns them in no fixed order: break ties by
         # point id, a content hash, so a question always gets the same
@@ -297,16 +303,46 @@ class QdrantVectorStore:
         self._connect()
         from qdrant_client.http.models import QueryRequest
 
-        if not self._read(self._client.collection_exists, collection):
+        if not self._exists(collection):
             return None
         self._check_model(collection)
         requests = [QueryRequest(query=vector, limit=1) for vector in vectors]
         if self._has_questions(collection):
             requests += [QueryRequest(query=[vector], using=questions.VECTOR, limit=1)
                          for vector in vectors]
-        responses = self._read(self._client.query_batch_points, collection, requests=requests)
+        responses = None
+        with self._gone_is_empty(collection):
+            responses = self._read(self._client.query_batch_points, collection, requests=requests)
+        if responses is None:
+            return None
         return max((point.score for response in responses for point in response.points),
                    default=None)
+
+    def _exists(self, collection: str) -> bool:
+        # only a yes is cached, like _has_bm25: asked before every search
+        # and closeness check, it was 18 requests a question and 13% of the
+        # server's CPU under load (docs/adr/0032). A collection that goes
+        # away (a --recreate) is forgotten by _gone_is_empty
+        if collection not in self._existing:
+            if not self._read(self._client.collection_exists, collection):
+                return False
+            self._existing.add(collection)
+        return True
+
+    @contextmanager
+    def _gone_is_empty(self, collection: str):
+        """A query on a collection that went away after _exists said yes
+        finds nothing, as one that never existed, instead of failing the
+        message; it's asked about again next time."""
+        from qdrant_client.http.exceptions import UnexpectedResponse
+
+        try:
+            yield
+        except UnexpectedResponse as error:
+            if error.status_code != 404:
+                raise
+            self._existing.discard(collection)
+            print(f"Warning: collection '{collection}' is gone from Qdrant — skipping")
 
     def _has_bm25(self, collection: str) -> bool:
         # only a yes is cached: a collection indexed before the BM25 field is
