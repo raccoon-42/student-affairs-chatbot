@@ -67,6 +67,12 @@ class Student(HttpUser):
         with self.client.post("/chat/stream", json={"query": query, "lang": "tr",
                                                     "session_id": self.conversation},
                               stream=True, catch_response=True) as response:
+            if response.status_code == 503:
+                # the server's cap on concurrent answers: "busy, try again",
+                # by design; counted apart from failures
+                response.success()
+                self.timing("turned away (busy)", time.perf_counter() - start)
+                return None
             if response.status_code != 200:
                 response.failure(f"status {response.status_code}")
                 return None
