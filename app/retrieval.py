@@ -310,9 +310,14 @@ class QdrantVectorStore:
         if self._has_questions(collection):
             requests += [QueryRequest(query=[vector], using=questions.VECTOR, limit=1)
                          for vector in vectors]
+        # the inner client (remote or local), past QdrantClient's own
+        # query_batch_points: that deep-copies every request for inference
+        # objects we never send, two copies of 3,072 numbers per check and
+        # 12% of the server's CPU under load (docs/adr/0032)
+        batch = getattr(self._client, "_client", self._client).query_batch_points
         responses = None
         with self._gone_is_empty(collection):
-            responses = self._read(self._client.query_batch_points, collection, requests=requests)
+            responses = self._read(batch, collection, requests=requests)
         if responses is None:
             return None
         return max((point.score for response in responses for point in response.points),
