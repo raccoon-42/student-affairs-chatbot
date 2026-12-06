@@ -3,9 +3,11 @@
 # the server serves the very index the evals measured, with nothing parsed
 # or embedded again. Overwrites the server's collections of the same name.
 # Run after deploy/ship.sh has the stack up. Asks for the server's sudo
-# password once (its Qdrant key is in root's .env). Usage: deploy/copy_index.sh
+# password once (its Qdrant key is in root's .env).
+# Usage: DEPLOY_HOST=<server> deploy/copy_index.sh
 set -euo pipefail
 cd "$(dirname "$0")/.."
+: "${DEPLOY_HOST:?set DEPLOY_HOST to the server (an ssh host)}"
 KEY=$(grep '^QDRANT_API_KEY=' .env | cut -d= -f2-)
 LOCAL=http://localhost:6333
 DIR=$(mktemp -d)
@@ -20,9 +22,9 @@ for c in $(curl -fsS -H "api-key: $KEY" "$LOCAL/collections" \
   echo "$c: $(du -h "$DIR/$c.snapshot" | cut -f1)"
 done
 
-ssh pafta 'rm -rf ~/deploy/snapshots && mkdir -p ~/deploy/snapshots'
-scp -q "$DIR"/*.snapshot pafta:deploy/snapshots/
-ssh -t pafta 'set -e
+ssh "$DEPLOY_HOST" 'rm -rf ~/deploy/snapshots && mkdir -p ~/deploy/snapshots'
+scp -q "$DIR"/*.snapshot "$DEPLOY_HOST":deploy/snapshots/
+ssh -t "$DEPLOY_HOST" 'set -e
   KEY=$(sudo grep "^QDRANT_API_KEY=" /srv/iytebot/.env | cut -d= -f2-)
   for f in ~/deploy/snapshots/*.snapshot; do
     c=$(basename "$f" .snapshot)

@@ -203,7 +203,7 @@ def test_the_debug_view_has_the_answer_before_the_citation_checks(monkeypatch):
 
 
 def test_answers_past_the_cap_are_turned_away_at_once(monkeypatch):
-    # a pafta core answers about 1.6 questions a second: 200 students at once
+    # the production core answered about 1.6 questions a second: 200 at once
     # queued every answer for minutes. Past the cap, "busy" at once instead,
     # with the student's rate-limit slot given back
     from app.ratelimit import RateLimiter

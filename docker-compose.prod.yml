@@ -1,15 +1,15 @@
-# Production stack, in /srv/iytebot on the server (pafta) as compose.yaml,
-# next to .env. Standalone on purpose, no override merging. The server also
-# runs the offices' sites (/srv/pafta), so:
-#   - the image is built elsewhere and loaded (deploy/ship.sh): the server's
-#     3 GB are too few to build beside the sites
+# Production stack, in /srv/iytebot on the server as compose.yaml, next to
+# .env. Standalone on purpose, no override merging. The server is small
+# (3 GB, two cores) and may run other sites, so:
+#   - the image is built elsewhere and loaded (deploy/ship.sh): 3 GB are too
+#     few to build on
 #   - every service has a share of the 3 GB and two cores, so whatever the
-#     bot does, the sites stay up
-#   - api and qdrant publish on 127.0.0.1 only; /srv/pafta's Caddy reaches
+#     bot does, the rest stays up
+#   - api and qdrant publish on 127.0.0.1 only; the reverse proxy reaches
 #     the api on the "iytebot" network once there is a domain
-#   - --proxy-headers so rate limiting sees the real client IP, not Caddy's
-# The app runs as uid 1000 (Dockerfile), ali on the server, who owns data/
-# and preprocessing/data/.
+#   - --proxy-headers so rate limiting sees the real client IP, not the proxy's
+# The app runs as uid 1000 (Dockerfile): the server user who owns data/ and
+# preprocessing/data/ needs that uid.
 x-logging: &logging
   driver: json-file
   options:
@@ -97,7 +97,7 @@ services:
 
 networks:
   default:
-    # a fixed name, so /srv/pafta's Caddy can join it
+    # a fixed name, so the reverse proxy can join it
     name: iytebot
 
 volumes:

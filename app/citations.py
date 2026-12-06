@@ -132,7 +132,7 @@ def _pairs(text):
 # A chunk's words, cached: the checks read every chunk's words, some once
 # per line of the answer, and the same chunks come back for many students.
 # Tokenizing them was about 13% of the server's CPU under load (py-spy on a
-# pafta-sized container, docs/adr/0032). Frozen: one copy serves every caller
+# production-sized container, docs/adr/0032). Frozen: one copy serves every caller
 @lru_cache(maxsize=4096)
 def _chunk_tokens(chunk):
     return tuple(tokenize(chunk))

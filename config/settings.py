@@ -140,7 +140,7 @@ CHAT_LIMIT_ANON = int(os.getenv("CHAT_LIMIT_ANON", "5"))
 CHAT_LIMIT_USER = int(os.getenv("CHAT_LIMIT_USER", "60"))
 # answers worked on at once, the server's whole: past it a question is
 # turned away at once ("busy, try again") instead of queueing for the CPU.
-# A pafta core answers about 1.6 questions a second; 200 students at once
+# The production core answered about 1.6 questions a second; 200 at once
 # queued every answer for 1-2 minutes (load test, docs/adr/0032)
 MAX_CONCURRENT_ANSWERS = int(os.getenv("MAX_CONCURRENT_ANSWERS", "10"))
 
