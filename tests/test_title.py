@@ -44,8 +44,16 @@ class FakeRetriever:
         return {}
 
 
+class SavesNow:
+    """api._SAVES running each save at once, so a test reads what it wrote."""
+
+    def submit(self, fn, *args, **kwargs):
+        fn(*args, **kwargs)
+
+
 def make_client(monkeypatch, llm=None):
     monkeypatch.setattr(settings, "RATELIMIT_EXEMPT", {"testclient"})
+    monkeypatch.setattr(api, "_SAVES", SavesNow())
     backend = (llm or FakeLLM(), FakeRetriever(), "test-model", "small-model")
     monkeypatch.setattr(api, "_backend", lambda name: backend)
     api._sessions.clear()
@@ -172,3 +180,26 @@ def test_nothing_to_title_costs_no_slot(monkeypatch):
     client.post("/chat", json={"query": "final ne zaman", "session_id": "empty"})
     assert client.get("/chat/title",
                       params={"session_id": "empty"}).json()["title"] == "Final Sınavı Tarihleri"
+
+
+def test_a_locked_database_does_not_cost_the_title(monkeypatch):
+    # under load the title's two writes met "database is locked" and the
+    # request failed with them (17 of 490 in a load test); they're retried
+    # off the request now
+    import sqlite3
+    client = make_client(monkeypatch)
+    monkeypatch.setattr(api, "SAVE_RETRY_SECONDS", (0, 0))
+    client.post("/chat", json={"query": "final ne zaman", "session_id": "conv1"})
+    for name in ("record_usage", "set_conversation_title"):
+        write, tries = getattr(storage, name), []
+
+        def locked_once(*args, _write=write, _tries=tries, **kwargs):
+            _tries.append(1)
+            if len(_tries) == 1:
+                raise sqlite3.OperationalError("database is locked")
+            return _write(*args, **kwargs)
+
+        monkeypatch.setattr(storage, name, locked_once)
+    response = client.get("/chat/title", params={"session_id": "conv1"})
+    assert response.status_code == 200 and response.json()["title"] == "Final Sınavı Tarihleri"
+    assert stored_title("conv1") == "Final Sınavı Tarihleri"

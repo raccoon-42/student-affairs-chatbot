@@ -579,13 +579,16 @@ def chat_title(request: Request, session_id: str, auth_token: str = Cookie(None)
         return {"title": None}
     if limited and title is None and usage is None:
         _title_limiter.release(key)  # no exchange yet: no model call, no slot
+    # both writes off the request, retried like the answer's: under load a
+    # locked database failed them, and the title with them (docs/adr/0032)
     if usage:
-        storage.record_usage(_limit_key(request, user), small_model, "title",
-                             usage["prompt_tokens"], usage["completion_tokens"],
-                             usage.get("cost"))
+        _SAVES.submit(_save, "title usage row", storage.record_usage, _limit_key(request, user),
+                      small_model, "title", usage["prompt_tokens"], usage["completion_tokens"],
+                      usage.get("cost"))
     if not title or len(title) > 80:  # a rambling model is not a title
         return {"title": None}
-    storage.set_conversation_title(session_id, title)  # no-op for anonymous
+    _SAVES.submit(_save, f"title of conversation {session_id}",
+                  storage.set_conversation_title, session_id, title)  # no-op for anonymous
     return {"title": title}
 
 
