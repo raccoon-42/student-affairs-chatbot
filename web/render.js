@@ -118,24 +118,32 @@ function withCitations(html, sources) {
   });
 }
 
-/* a list whose every line cites the same source shows that chip once, on
- * the ":" line that introduces the list: the model marks each line, and
- * with repeats dropped the one chip sat on the first item as if it backed
- * only that line. Lists citing different sources keep a chip per line.
+/* a source several lines of a list cite shows its chip once, on the ":"
+ * line that introduces the list: the model marks each line, and with
+ * repeats dropped the one chip sat on the first item as if it backed only
+ * that line. A source only one line cites keeps its chip on that line.
  * Display only: the stored answer keeps its markers. */
 function liftListCitations(text) {
   const lines = text.split("\n");
   for (let i = 0; i < lines.length; i++) {
-    if (!/:\s*$/.test(lines[i]) || /^[-*] /.test(lines[i])) continue;
+    // a bold lead ("**Kadro:**") ends in "**", not ":"
+    if (!/:\**\s*$/.test(lines[i]) || /^[-*] /.test(lines[i])) continue;
     let j = i + 1;
     while (j < lines.length && !lines[j].trim()) j++;
     const items = [];
     for (; j < lines.length && /^[-*] /.test(lines[j]); j++) items.push(j);
     if (items.length < 2) continue;
-    const cites = items.map(k => (lines[k].match(/\[\d+\]/g) || []).join(""));
-    if (!cites[0] || cites.some(c => c !== cites[0])) continue;
-    for (const k of items) lines[k] = lines[k].replace(/ ?\[\d+\]/g, "");
-    lines[i] = `${lines[i].trimEnd()} ${cites[0]}`;  // after the ":", so it never dangles
+    const count = {};
+    for (const k of items)
+      for (const cite of new Set(lines[k].match(/\[\d+\]/g))) count[cite] = (count[cite] || 0) + 1;
+    const shared = Object.keys(count).filter(cite => count[cite] > 1);
+    if (!shared.length) continue;
+    // a run at a time: "[14][15]" minus [14] keeps the space before [15]
+    for (const k of items) lines[k] = lines[k].replace(/( ?)((?:\[\d+\])+)/g, (run, space, cites) => {
+      const kept = cites.match(/\[\d+\]/g).filter(cite => !shared.includes(cite)).join("");
+      return kept ? space + kept : "";
+    });
+    lines[i] = `${lines[i].trimEnd()} ${shared.join("")}`;  // after the ":", so it never dangles
   }
   return lines.join("\n");
 }
