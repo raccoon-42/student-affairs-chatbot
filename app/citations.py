@@ -380,7 +380,8 @@ def _blank_url(match):
 
 def _beside(pair, others, words):
     """Fewest words between `pair` and any of `others` in a chunk's words."""
-    at = lambda wanted: [i for i, two in enumerate(zip(words, words[1:])) if two == wanted]
+    def at(wanted):
+        return [i for i, two in enumerate(zip(words, words[1:])) if two == wanted]
     gaps = [abs(i - j) for other in others for i in at(pair) for j in at(other)]
     return min(gaps, default=None)
 

@@ -589,7 +589,6 @@ def test_rewriter_failure_falls_back_to_raw_query():
 
 
 def test_api_sessions_are_isolated_and_expire():
-    import time as time_module
     from app.api import api
 
     a = api.get_conversation("session-a")

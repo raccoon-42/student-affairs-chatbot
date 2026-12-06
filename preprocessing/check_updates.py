@@ -135,7 +135,8 @@ def manifest_fingerprint(raw_dir, with_files=True):
 def sync_faq(old, dry_run):
     # the FAQ scraper writes processed/faq/faq.json directly — no LLM step
     faq_json = PROCESSED / "faq" / "faq.json"
-    fingerprint = lambda: {"faq.json": sha256(faq_json)}
+    def fingerprint():
+        return {"faq.json": sha256(faq_json)}
     index_args = ("faq", faq_json)
     if not old:
         return baseline("faq", fingerprint, index_args, dry_run)
@@ -155,7 +156,8 @@ def sync_faq(old, dry_run):
 
 def sync_mevzuat(old, dry_run):
     raw_dir = RAW / "mevzuat"
-    fingerprint = lambda: manifest_fingerprint(raw_dir)
+    def fingerprint():
+        return manifest_fingerprint(raw_dir)
     index_args = ("regulations", PROCESSED / "mevzuat")
     if not old:
         return baseline("mevzuat", fingerprint, index_args, dry_run,
@@ -181,7 +183,8 @@ def sync_mevzuat(old, dry_run):
 
 def sync_takvim(old, dry_run):
     raw_dir = RAW / "takvim"
-    fingerprint = lambda: manifest_fingerprint(raw_dir)
+    def fingerprint():
+        return manifest_fingerprint(raw_dir)
     index_args = ("calendar", PROCESSED / "takvim")
     if not old:
         return baseline("takvim", fingerprint, index_args, dry_run,
@@ -214,7 +217,8 @@ def sync_forms(old, dry_run):
     # call for the whole catalog. The scraper refreshes its default page —
     # entries scraped from other page URLs are preserved as-is.
     raw_dir = RAW / "formlar"
-    fingerprint = lambda: manifest_fingerprint(raw_dir, with_files=False)
+    def fingerprint():
+        return manifest_fingerprint(raw_dir, with_files=False)
     index_args = ("forms", PROCESSED / "formlar" / "forms.json")
     if not old:
         return baseline("forms", fingerprint, index_args, dry_run)
@@ -235,7 +239,8 @@ def sync_forms(old, dry_run):
 
 def sync_programs(old, dry_run):
     raw_dir = RAW / "programlar"
-    fingerprint = lambda: manifest_fingerprint(raw_dir, with_files=False)
+    def fingerprint():
+        return manifest_fingerprint(raw_dir, with_files=False)
     index_args = ("programs", PROCESSED / "programlar" / "programs.json")
     if not old:
         return baseline("programs", fingerprint, index_args, dry_run)
@@ -256,7 +261,8 @@ def sync_programs(old, dry_run):
 
 def sync_sks(old, dry_run):
     raw_dir = RAW / "sks"
-    fingerprint = lambda: manifest_fingerprint(raw_dir)
+    def fingerprint():
+        return manifest_fingerprint(raw_dir)
     index_args = ("sks", PROCESSED / "sks")
     if not old:
         return baseline("sks", fingerprint, index_args, dry_run)
@@ -294,10 +300,11 @@ def sync_people(old, dry_run):
     # snapshot first, re-scrape, and restore any file whose scraped
     # content didn't change, keeping its tags
     people_dir = PROCESSED / "people"
-    fingerprint = lambda: {
-        path.name: hashlib.sha256(_people_normalized(path.read_text(encoding="utf-8"))
-                                  .encode()).hexdigest()
-        for path in sorted(people_dir.glob("*.json"))}
+    def fingerprint():
+        return {
+            path.name: hashlib.sha256(_people_normalized(path.read_text(encoding="utf-8"))
+                                      .encode()).hexdigest()
+            for path in sorted(people_dir.glob("*.json"))}
     index_args = ("people", people_dir)
     if not old:
         return baseline("people", fingerprint, index_args, dry_run)
@@ -330,7 +337,8 @@ def sync_people(old, dry_run):
 
 def sync_guides(old, dry_run):
     raw_dir = RAW / "rehber"
-    fingerprint = lambda: manifest_fingerprint(raw_dir)
+    def fingerprint():
+        return manifest_fingerprint(raw_dir)
     index_args = ("guides", PROCESSED / "rehber")
     if not old:
         return baseline("guides", fingerprint, index_args, dry_run)
@@ -360,8 +368,9 @@ def sync_courses(old, dry_run):
     # like people, the scraper writes the processed JSON directly — but
     # with no LLM tags to preserve, so no snapshot/restore dance
     courses_dir = PROCESSED / "courses"
-    fingerprint = lambda: {path.name: sha256(path)
-                           for path in sorted(courses_dir.glob("*.json"))}
+    def fingerprint():
+        return {path.name: sha256(path)
+                               for path in sorted(courses_dir.glob("*.json"))}
     index_args = ("courses", courses_dir)
     if not old:
         return baseline("courses", fingerprint, index_args, dry_run)

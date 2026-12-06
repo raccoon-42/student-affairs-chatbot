@@ -20,7 +20,6 @@ Run:    uv run python scripts/experiment_guide_questions.py
 Clean:  uv run python scripts/experiment_guide_questions.py --drop
 """
 import argparse
-import hashlib
 import sys
 from pathlib import Path
 
