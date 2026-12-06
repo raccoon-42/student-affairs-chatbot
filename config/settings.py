@@ -21,9 +21,9 @@ QDRANT_URL = os.getenv("QDRANT_URL", "http://localhost:6333")
 # it. Unset sends none (a server without a key, the tests' in-memory one)
 QDRANT_API_KEY = os.getenv("QDRANT_API_KEY") or None
 # gRPC to Qdrant: vectors as binary, not JSON text, 29% less CPU per search
-# (docs/adr/0032). Off by default: the compose files turn it on, where the
-# api reaches Qdrant's gRPC port on their network; a dev server on the host
-# needs that port published first
+# (docs/adr/0032). Off unless set: the compose files set it for the api, and
+# .env for a dev server on the host (docker-compose.yml publishes 6334), so
+# development talks to Qdrant as production does
 QDRANT_GRPC = os.getenv("QDRANT_GRPC", "").lower() in ("1", "true", "yes")
 QDRANT_GRPC_PORT = int(os.getenv("QDRANT_GRPC_PORT", "6334"))
 # qdrant-client warns at every client made with a key over plain http, so

@@ -51,6 +51,9 @@ services:
       QDRANT__SERVICE__API_KEY: ${QDRANT_API_KEY:?set QDRANT_API_KEY in .env}
     ports:
       - "127.0.0.1:6333:6333"
+      # gRPC, for a dev server on the host with QDRANT_GRPC=1 in .env, as the
+      # api in production uses (config/settings.py)
+      - "127.0.0.1:6334:6334"
     volumes:
       - qdrant_storage:/qdrant/storage
 
