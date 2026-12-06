@@ -502,8 +502,25 @@ def test_a_collection_gone_after_its_check_is_skipped_and_asked_about_again():
         raise UnexpectedResponse(404, "Not Found", b'{"status": {"error": "Not found"}}', {})
 
     client.query_points = gone
-    client.query_batch_points = gone
+    client._client.query_batch_points = gone  # where best_score sends it
     assert store.search("c", QUERY, limit=1) == []
     assert store.best_score("c", [QUERY]) is None
     client.collection_exists = lambda name: False
     assert store.search("c", QUERY, limit=1) == []  # asked again: no
+
+
+def test_a_closeness_check_sends_its_vectors_without_copying_them(monkeypatch):
+    # QdrantClient.query_batch_points deep-copies every request (for
+    # inference objects we never send): two copies of 3,072 numbers per
+    # check, 12% of the server's CPU under load
+    import copy
+    client = make_client(with_bm25=True)
+    store = QdrantVectorStore(client=client)
+    store.search("c", QUERY, limit=1)  # existence and model checked
+    copied = []
+    deepcopy = copy.deepcopy
+    monkeypatch.setattr(copy, "deepcopy", lambda obj, *a: copied.append(obj) or deepcopy(obj, *a))
+    import qdrant_client.qdrant_fastembed as fastembed
+    monkeypatch.setattr(fastembed, "deepcopy", lambda obj, *a: copied.append(obj) or deepcopy(obj, *a))
+    assert store.best_score("c", [QUERY]) is not None
+    assert copied == []
