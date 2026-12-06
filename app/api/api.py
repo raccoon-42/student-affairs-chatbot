@@ -12,6 +12,7 @@ from contextlib import asynccontextmanager
 from functools import lru_cache
 from threading import Lock, Thread
 
+import anyio
 import requests
 
 from fastapi import Cookie, FastAPI, HTTPException, Request, Response
@@ -27,9 +28,16 @@ from app.llm import OpenRouterLLM
 from app.retrieval import default_retriever
 from config import settings
 
+# Worker threads for plain def endpoints and answer streams: a stream holds
+# one while it waits for its next token. anyio's default of 40 ran short
+# with 50 students asking at once (full answer 10.9 s, 9.8 s with 100).
+WORKER_THREADS = 100
+
+
 @asynccontextmanager
 async def _lifespan(app):
     """Once a day, rows past their retention period go (storage.purge_expired)."""
+    anyio.to_thread.current_default_thread_limiter().total_tokens = WORKER_THREADS
     async def purge_daily():
         while True:
             try:
