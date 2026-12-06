@@ -86,10 +86,10 @@ def test_a_database_from_before_versioning_ends_up_like_a_new_one(tmp_path, monk
 
     def shape(name):
         monkeypatch.setattr(settings, "DB_PATH", str(tmp_path / name))
-        conn = storage._connect()
-        tables = [row[0] for row in conn.execute(
-            "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")]
-        return {table: storage._columns(conn, table) for table in tables}, _version(conn)
+        with storage._connect() as conn:
+            tables = [row[0] for row in conn.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")]
+            return {table: storage._columns(conn, table) for table in tables}, _version(conn)
 
     assert shape("old.db") == shape("new.db")
 
@@ -148,6 +148,27 @@ def test_a_failed_migration_leaves_no_half_change(monkeypatch):
         storage.get_auth_user("nobody")
     conn = sqlite3.connect(settings.DB_PATH)
     assert "nickname" not in storage._columns(conn, "users") and _version(conn) == 1
+
+
+def test_every_connection_is_closed_when_its_call_ends(monkeypatch):
+    # they were left to the garbage collector: 50 simulated students ran
+    # the server out of file handles ("Too many open files")
+    import sqlite3
+
+    import pytest
+
+    opened = []
+    connect = sqlite3.connect
+    monkeypatch.setattr(sqlite3, "connect", lambda *a, **k: opened.append(connect(*a, **k)) or opened[-1])
+    storage.upsert_user(USER)
+    storage.create_auth_session("token1", USER["email"])
+    assert storage.get_auth_user("token1")["email"] == USER["email"]
+    with pytest.raises(sqlite3.IntegrityError):  # an error closes it too
+        storage.create_auth_session("token2", "nobody@example.com")
+    assert len(opened) >= 5  # the migration's own, and one per call
+    for conn in opened:
+        with pytest.raises(sqlite3.ProgrammingError, match="closed"):
+            conn.execute("SELECT 1")
 
 
 def test_exchanges_accumulate_with_placeholder_title():
