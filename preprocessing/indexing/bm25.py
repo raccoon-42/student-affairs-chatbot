@@ -32,9 +32,13 @@ def tokenize(text: str) -> List[str]:
     # ö/ü/ş/ç/ğ (and "İ".lower()'s i + dot) into letter + mark; ı has no
     # decomposition, so it's mapped by hand
     text = unicodedata.normalize("NFKD", text.lower().replace("ı", "i"))
-    text = "".join(ch for ch in text if not unicodedata.combining(ch))
+    # each distinct mark removed once: a text has a handful, and checking
+    # every character in Python made an answer cost about 8% more CPU
+    # (the same 60 answers measured both ways, docs/adr/0032)
+    for mark in [ch for ch in set(text) if unicodedata.combining(ch)]:
+        text = text.replace(mark, "")
     # splitting on apostrophes too: "İYTE'nin" -> "iyte", "nin"
-    return [word if any(ch.isdigit() for ch in word) else word[:PREFIX_LENGTH]
+    return [word if any(map(str.isdigit, word)) else word[:PREFIX_LENGTH]
             for word in _NON_WORD.split(text) if word]
 
 
