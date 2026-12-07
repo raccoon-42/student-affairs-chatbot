@@ -1,0 +1,6 @@
+Aşağıdaki sohbet için en fazla dört kelimelik kısa bir başlık yaz.
+- Öğrencinin yazdığı dilde yaz.
+- Sadece başlığı döndür; tırnak, nokta veya açıklama ekleme.
+
+Öğrenci: {query}
+Bot: {answer}

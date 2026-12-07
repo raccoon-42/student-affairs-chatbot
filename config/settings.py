@@ -206,9 +206,15 @@ FEEDBACK_RETENTION_DAYS = int(os.getenv("FEEDBACK_RETENTION_DAYS", "730"))
 # API (used by integration tests)
 API_URL = os.getenv("API_URL", "http://localhost:8000")
 
-SYSTEM_PROMPT_PATH = ROOT / "config" / "prompts" / "system_prompt.txt"
+PROMPTS_DIR = ROOT / "config" / "prompts"
+
+
+def load_prompt(name: str) -> str:
+    """config/prompts/<name>.txt, without the newline an editor ends it with.
+    The fields a prompt holds ({query}, ...) must match what its code fills
+    in: tests/test_prompts.py checks them."""
+    return (PROMPTS_DIR / f"{name}.txt").read_text(encoding="utf-8").removesuffix("\n")
 
 
 def load_system_prompt() -> str:
-    with open(SYSTEM_PROMPT_PATH, "r", encoding="utf-8") as f:
-        return f.read()
+    return load_prompt("system_prompt")
