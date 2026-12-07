@@ -122,7 +122,7 @@ def test_a_later_migration_runs_once_on_a_database_in_use(monkeypatch):
         storage.get_auth_user("nobody")
     conn = sqlite3.connect(settings.DB_PATH)
     assert ran == [True] and "nickname" in storage._columns(conn, "users")
-    assert _version(conn) == 2
+    assert _version(conn) == len(storage.MIGRATIONS)
     assert storage.get_auth_user("nobody") is None  # the data came through
 
 
@@ -147,7 +147,8 @@ def test_a_failed_migration_leaves_no_half_change(monkeypatch):
     with pytest.raises(RuntimeError):
         storage.get_auth_user("nobody")
     conn = sqlite3.connect(settings.DB_PATH)
-    assert "nickname" not in storage._columns(conn, "users") and _version(conn) == 1
+    assert "nickname" not in storage._columns(conn, "users")
+    assert _version(conn) == len(storage.MIGRATIONS) - 1  # all but the failed one
 
 
 def test_every_connection_is_closed_when_its_call_ends(monkeypatch):
@@ -234,3 +235,35 @@ def test_rows_past_their_retention_are_purged(monkeypatch):
     assert storage.purge_expired() == {"usage": 1, "feedback": 1}
     assert storage.usage_by_key(days=36500)[0]["calls"] == 1
     assert [row["query"] for row in storage.list_feedback(days=36500)] == ["q"]
+
+
+def test_a_question_reads_its_user_s_rows_not_every_row(monkeypatch):
+    # with no index on either, the quota check before every question read
+    # every stored message: 87 ms at 64,000 messages, growing all term
+    # (8-hour soak test, docs/adr/0032)
+    import sqlite3
+
+    from config import settings
+
+    storage.upsert_user(USER)
+    storage.record_exchange("c1", USER["email"], "harç ne kadar", "cevap [1]")
+    ran = []
+    connect = sqlite3.connect
+
+    def traced(*args, **kwargs):
+        conn = connect(*args, **kwargs)
+        conn.set_trace_callback(ran.append)
+        return conn
+    monkeypatch.setattr(sqlite3, "connect", traced)
+    storage.stored_message_bytes(USER["email"])
+    storage.list_conversations(USER["email"])
+    storage.conversation_messages("c1")
+    storage.conversation_owner("c1")
+
+    reads = [sql for sql in ran if sql.lstrip().upper().startswith("SELECT")
+             and ("messages" in sql or "conversations" in sql)]
+    check = connect(settings.DB_PATH)
+    assert len(reads) == 4
+    for sql in reads:
+        plan = " | ".join(row[3] for row in check.execute("EXPLAIN QUERY PLAN " + sql))
+        assert "SCAN" not in plan and "TEMP B-TREE" not in plan, (sql, plan)
