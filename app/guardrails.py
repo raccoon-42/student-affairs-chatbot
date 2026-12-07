@@ -9,6 +9,7 @@ from app.llm import chat_with_usage
 GATE_PROMPT_TEMPLATE = """Bir üniversite öğrenci işleri chatbot'una gelen mesajları süzüyorsun.
 Mesaj hakaret, küfür veya kaba/saldırgan bir dil içeriyorsa SADECE "kaba" yaz.
 Mesaj üniversiteyle ilgiliyse (akademik takvim, kayıt, ders seçimi, sınavlar, yönetmelikler, dersler, bölümler ve programlar, öğretim üyeleri, harç, mezuniyet, öğrenci işleri: yatay geçiş, çift ana dal/yan dal, başvurular, öğrenci askerlik/tecil işlemleri, belgeler, Erasmus ve değişim programları, yurt dışında öğrenim/staj, kampüs yaşamı: yemekhane, spor tesisleri, öğrenci toplulukları, burslar) SADECE "evet" yaz.
+Selamlaşma, teşekkür, veda ve chatbot'un kim olduğunu ya da neye yardım edebileceğini soran mesajlar için de SADECE "evet" yaz.
 Üniversiteyle ilgisi yoksa SADECE "hayır" yaz.
 Emin değilsen "evet" yaz.
 
