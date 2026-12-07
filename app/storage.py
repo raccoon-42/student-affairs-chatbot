@@ -111,10 +111,19 @@ def _tables_before_versioning(conn):
         conn.execute("ALTER TABLE auth_sessions RENAME COLUMN token TO token_hash")
 
 
+def _index_by_owner_and_conversation(conn):
+    """Migration 2: conversations by owner, messages by conversation.
+    Without them the quota check before every question read every stored
+    message: 87 ms at 64,000 messages, and growing all term (8-hour soak
+    test, docs/adr/0032)."""
+    conn.execute("CREATE INDEX IF NOT EXISTS conversations_user ON conversations (user_email, updated_at)")
+    conn.execute("CREATE INDEX IF NOT EXISTS messages_conversation ON messages (conversation_id)")
+
+
 # Each runs once per database, in order; PRAGMA user_version counts those
 # that have. A change goes in a new entry at the end: never edit one that
 # has run, the databases past it would miss the edit.
-MIGRATIONS = [_tables_before_versioning]
+MIGRATIONS = [_tables_before_versioning, _index_by_owner_and_conversation]
 
 
 @contextmanager
