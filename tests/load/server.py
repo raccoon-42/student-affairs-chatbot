@@ -20,7 +20,7 @@ import anyio
 
 from app import auth, storage
 from app.conversation import REWRITE_PROMPT, TITLE_PROMPT
-from app.guardrails import GATE_PROMPT_TEMPLATE
+from app.guardrails import GATE_PROMPT
 from config import settings
 
 # a run's own folder: two servers on one folder deleted each other's
@@ -57,7 +57,8 @@ def _first_line(template):
 
 class FakeLLM:
     """The models' replies after the models' delays, for free. Which call
-    it is shows in the prompt: each starts with its template's first line."""
+    it is shows in the prompt: each starts with its template's first line,
+    the gate's in its system message."""
 
     ANSWER = " ".join(["Bu bir yük testi cevabıdır, gerçek bir model yazmadı."] * 30) + " [1]"
 
@@ -68,10 +69,10 @@ class FakeLLM:
         return self.chat_with_usage(model, messages)[0]
 
     def chat_with_usage(self, model, messages, max_tokens=None):
+        if messages[0]["content"] == GATE_PROMPT:
+            return self._after("gate", "evet")
         prompt = messages[-1]["content"]
         prompt = prompt if isinstance(prompt, str) else ""
-        if prompt.startswith(_first_line(GATE_PROMPT_TEMPLATE)):
-            return self._after("gate", "evet")
         if prompt.startswith(_first_line(REWRITE_PROMPT)):
             question = prompt.rsplit("Son mesaj:", 1)[-1].strip()
             return self._after("rewrite", question if keeps_words(question)
