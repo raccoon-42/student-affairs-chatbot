@@ -64,6 +64,16 @@ def test_gate_prompt_contains_the_query():
     assert "harç ücreti ne kadar" in llm.calls[0][1][0]["content"]
 
 
+def test_gate_prompt_lets_small_talk_through():
+    # regression: "teşekkürler, çok yardımcı oldun" got the off-topic refusal
+    # (tests/data/gate_eval.json, greet-03); the model's side is measured by
+    # scripts/experiment_gate.py
+    llm = FakeLLM("evet")
+    ScopeGate(llm, "m").allows("teşekkürler")
+    prompt = llm.calls[0][1][0]["content"]
+    assert "Selamlaşma, teşekkür, veda" in prompt
+
+
 def test_blocked_query_returns_refusal_and_touches_nothing():
     gate = ScopeGate(FakeLLM("hayır"), "gate-model")
     main_llm = FakeLLM("asıl cevap")
