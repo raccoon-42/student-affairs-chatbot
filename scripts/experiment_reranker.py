@@ -102,7 +102,9 @@ class Reranker:
 
 def prices(models):
     """(USD per token, USD per search unit) of each model, from OpenRouter's list."""
-    listed = requests.get(f"{settings.OPENROUTER_BASE_URL}/models", timeout=30).json()["data"]
+    # the plain list holds text models only; rerankers need every modality
+    listed = requests.get(f"{settings.OPENROUTER_BASE_URL}/models",
+                          params={"output_modalities": "all"}, timeout=30).json()["data"]
     pricing = {m["id"]: m.get("pricing") or {} for m in listed}
     missing = [model for model in models if model not in pricing]
     if missing:
