@@ -159,10 +159,46 @@ def seed(count, run_dir=RUN_DIR):
     return tokens
 
 
+def trace_memory(every, run_dir=RUN_DIR):
+    """Python's allocation tracer for a long run: every `every` seconds a
+    snapshot (trace-<minute>.snap) and a memory.log line: minute, memory
+    Python's objects hold (traced), the process's resident memory (RSS),
+    in MB. Traced flat while RSS climbs: the allocator keeps memory it
+    freed. Traced climbing: two snapshots compared name the lines that
+    hold it (data/load_results/trace_compare.py)."""
+    import threading
+    import tracemalloc
+
+    tracemalloc.start(5)
+    start = time.monotonic()
+
+    def rss_mb():
+        try:  # Linux, as in the container
+            with open("/proc/self/status") as status:
+                return next(int(line.split()[1]) for line in status if line.startswith("VmRSS")) / 1000
+        except OSError:
+            return float("nan")
+
+    def keep_tracing():
+        while True:
+            time.sleep(every)
+            if not tracemalloc.is_tracing():
+                return
+            minute = round((time.monotonic() - start) / 60)
+            tracemalloc.take_snapshot().dump(str(run_dir / f"trace-{minute:04d}.snap"))
+            traced = tracemalloc.get_traced_memory()[0] / 1e6
+            with open(run_dir / "memory.log", "a") as log:
+                log.write(f"{minute} {traced:.1f} {rss_mb():.1f}\n")
+    threading.Thread(target=keep_tracing, daemon=True, name="trace-memory").start()
+
+
 def build_app():
     # read when an adapter is made: a call the fakes miss fails, unbilled
     settings.OPENROUTER_API_KEY = "loadtest-offline"
     tokens = seed(int(os.getenv("LOADTEST_USERS", "300")))
+    # LOADTEST_TRACE_EVERY=3600: a long run that finds what holds memory
+    if os.getenv("LOADTEST_TRACE_EVERY"):
+        trace_memory(float(os.getenv("LOADTEST_TRACE_EVERY")))
 
     from app.api import api
     from app.retrieval import QdrantVectorStore, Retriever, qdrant_client
