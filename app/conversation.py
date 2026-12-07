@@ -142,31 +142,9 @@ def _now_tr():
     return (f"{now.day} {MONTHS_TR[now.month - 1]} {now.year} "
             f"{WEEKDAYS_TR[now.weekday()]}, saat {now:%H:%M} (ISO: {now:%Y-%m-%d})")
 
-REWRITE_PROMPT = """Görevin bir sohbetteki son öğrenci mesajını, sohbet geçmişi olmadan da anlaşılacak bağımsız bir soruya dönüştürmek.
-- Soruyu CEVAPLAMA, sadece yeniden yaz.
-- Açılımını bilmediğin kısaltmaları (bölüm kodları gibi: "id", "eee") yazıldığı gibi soruda bırak; tahmin etme, silme. Bu konuda açıklama yazma, yine yalnızca soruyu döndür.
-- Yazım hatalarını ve öğrenci kısaltmalarını düzelt (örn. "bilgiayarda" → bilgisayar mühendisliğinde, "yl" → yüksek lisans); soruya yeni bilgi ekleme, anlamını değiştirme.
-- Akademik takvim sorularını takvimin terimleriyle yaz: "okul kapanıyor" / "dönem bitiyor" → yarıyıl derslerinin ve yarıyıl sonu sınavlarının bitişi, "okul açılıyor" → yarıyıl derslerinin başlangıcı, "dönem" → yarıyıl, "final" → yarıyıl sonu sınavları.
-- Mesaj zaten bağımsız ve düzgünse olduğu gibi döndür.
-- Sadece yeniden yazılmış soruyu döndür, açıklama ekleme.
-
-Sohbet geçmişi:
-{history}
-
-Son mesaj: {query}"""
-
-TITLE_PROMPT = """Aşağıdaki sohbet için en fazla dört kelimelik kısa bir başlık yaz.
-- Öğrencinin yazdığı dilde yaz.
-- Sadece başlığı döndür; tırnak, nokta veya açıklama ekleme.
-
-Öğrenci: {query}
-Bot: {answer}"""
-
-IMAGE_QUERY_PROMPT = """Bir üniversite öğrencisi aşağıdaki görseli gönderdi.
-{typed}Görseldeki metni ve niyeti kullanarak öğrencinin sormak istediği soruyu tek bir bağımsız Türkçe cümle olarak yaz.
-- Soruyu CEVAPLAMA, sadece yaz.
-- Görselde soru yoksa, görselin neyle ilgili olduğunu kısa bir arama sorgusu olarak yaz.
-- Sadece soruyu/sorguyu döndür, açıklama ekleme."""
+REWRITE_PROMPT = settings.load_prompt("rewrite")
+TITLE_PROMPT = settings.load_prompt("title")
+IMAGE_QUERY_PROMPT = settings.load_prompt("image_query")
 
 
 # the university the student named must survive the rewrite: lowercase

@@ -1,0 +1,5 @@
+Bir üniversite öğrencisi aşağıdaki görseli gönderdi.
+{typed}Görseldeki metni ve niyeti kullanarak öğrencinin sormak istediği soruyu tek bir bağımsız Türkçe cümle olarak yaz.
+- Soruyu CEVAPLAMA, sadece yaz.
+- Görselde soru yoksa, görselin neyle ilgili olduğunu kısa bir arama sorgusu olarak yaz.
+- Sadece soruyu/sorguyu döndür, açıklama ekleme.
