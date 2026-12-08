@@ -77,3 +77,22 @@ def test_a_question_gets_a_dense_vector_of_the_index():
     assert vectors == [[1.0, 0.0], [0.0, 1.0]]
     embedder = FakeEmbedder(vectors, delay=0)
     assert embedder.embed_query("harç ne zaman") == embedder.embed_query("harç ne zaman")
+
+
+def test_a_traced_run_writes_snapshots_and_a_memory_line(tmp_path):
+    import time
+    import tracemalloc
+
+    from tests.load.server import trace_memory
+
+    try:
+        trace_memory(0.05, run_dir=tmp_path)
+        for _ in range(100):
+            if (tmp_path / "memory.log").exists() and list(tmp_path.glob("trace-*.snap")):
+                break
+            time.sleep(0.05)
+        minute, traced, rss = (tmp_path / "memory.log").read_text().splitlines()[0].split()
+        assert int(minute) == 0 and float(traced) >= 0 and rss
+        assert tracemalloc.Snapshot.load(str(next(tmp_path.glob("trace-*.snap")))).traces
+    finally:
+        tracemalloc.stop()
